@@ -8,9 +8,9 @@ const TYPES = {
   commercial: 'commerce,bureau,industrie', garage: 'garage', other: '',
 };
 
-export function searchUrl(wantedTypes) {
+export function searchUrl(wantedTypes, page = 1) {
   const t = [...new Set(wantedTypes.map(x => TYPES[x]).filter(Boolean))].join(',');
-  return `https://immovlan.be/fr/immobilier?transactiontypes=a-vendre${t ? '&propertytypes=' + t : ''}&sortby=zoekbu&sortdirection=descending&noindex=1`;
+  return `https://immovlan.be/fr/immobilier?transactiontypes=a-vendre${t ? '&propertytypes=' + t : ''}&sortby=zoekbu&sortdirection=descending&noindex=1${page > 1 ? '&page=' + page : ''}`;
 }
 
 // Liens d'annonce : /fr/detail/<type>/a-vendre/<code postal>/<commune>/<id>
@@ -48,9 +48,15 @@ export default {
   id: 'immovlan',
   label: 'Immovlan (et Logic-Immo)',
   async fetchListings(wantedTypes) {
-    const url = searchUrl(wantedTypes);
-    const html = await politeFetch(url);
-    await pause(2000);
-    return parse(html, url);
+    const all = new Map();
+    for (let page = 1; page <= 3; page++) {
+      const url = searchUrl(wantedTypes, page);
+      const items = parse(await politeFetch(url), url);
+      await pause(2000);
+      const before = all.size;
+      for (const l of items) all.set(l.id, l);
+      if (!items.length || all.size === before) break;   // page vide ou identique : on arrête
+    }
+    return [...all.values()];
   },
 };

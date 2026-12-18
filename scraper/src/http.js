@@ -1,4 +1,4 @@
-import { parseRobots, isAllowed } from './robots.js';
+import { parseRobots, isAllowed, decidingRule } from './robots.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const robotsCache = new Map();
@@ -28,7 +28,7 @@ async function robotsRules(origin) {
 export async function politeFetch(url, { accept = 'text/html', json = false } = {}) {
   const origin = new URL(url).origin;
   const rules = await robotsRules(origin);
-  if (!isAllowed(rules, url)) throw new BlockedError(`page interdite aux robots par ${origin}/robots.txt`);
+  if (!isAllowed(rules, url)) throw new BlockedError(`page interdite aux robots par ${origin}/robots.txt (règle « Disallow: ${decidingRule(rules, url)?.path} »)`);
   const r = await rawFetch(url, json ? 'application/json' : accept);
   if (r.status === 403 || r.status === 429 || r.status === 503) {
     throw new BlockedError(`le site refuse l'accès automatique (code ${r.status})`);

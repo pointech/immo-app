@@ -198,7 +198,7 @@ async function loadNews() {
       <div class="info">
         <strong>${l.price ? euro.format(l.price) : 'Prix non communiqué'}</strong>
         <span>${esc(TYPES[l.property_type] ?? 'Bien')}${l.city ? ' · ' + esc(l.postal_code ?? '') + ' ' + esc(l.city) : ''}</span>
-        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · trouvé le ${when.format(new Date(created_at))}</small>
+        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · en ligne depuis le ${when.format(new Date(created_at))}</small>
       </div>
     </a></li>`).join('');
 }

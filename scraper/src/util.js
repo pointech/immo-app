@@ -16,8 +16,9 @@ export function slugify(s) {
 }
 
 // Forme commune de toutes les annonces, quelle que soit la source.
-export function makeListing({ source, id, url, title, price, postalCode, city, propertyType, imageUrl }) {
+export function makeListing({ source, id, url, title, price, postalCode, city, propertyType, imageUrl, publishedAt }) {
   const postal = postalCode ? String(postalCode).trim() : null;
+  const published = parseDate(publishedAt);
   return {
     id: `${source}:${id}`,
     source,
@@ -29,8 +30,26 @@ export function makeListing({ source, id, url, title, price, postalCode, city, p
     province: provinceFromPostalCode(postal),
     property_type: propertyType,
     image_url: imageUrl || null,
+    // Date de mise en ligne quand le site la donne (sinon : date à laquelle on l'a vue).
+    ...(published ? { first_seen_at: published } : {}),
   };
 }
+
+// Date ISO ou horodatage -> ISO. Ignore les dates illisibles, futures ou absurdes.
+export function parseDate(value) {
+  if (value == null || value === '') return null;
+  let d;
+  if (typeof value === 'number') d = new Date(value < 1e12 ? value * 1000 : value);
+  else if (/^\d{4}-\d{2}-\d{2}/.test(String(value))) d = new Date(value);
+  else return null;
+  const t = d.getTime();
+  if (!Number.isFinite(t) || t > Date.now() + 3600_000 || t < Date.parse('2000-01-01')) return null;
+  return d.toISOString();
+}
+
+// Annonces de la semaine écoulée : c'est ce qu'on va chercher et proposer.
+export const BACKFILL_DAYS = 7;
+export const sinceDate = (days = BACKFILL_DAYS) => new Date(Date.now() - days * 86400_000);
 
 export function absoluteUrl(href, base) {
   if (!href) return null;

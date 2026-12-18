@@ -36,6 +36,11 @@ function ruleToRegex(path) {
 
 // Règle la plus longue gagne ; à égalité, "Allow" gagne.
 export function isAllowed(rules, url) {
+  const best = decidingRule(rules, url);
+  return best ? best.allow : true;
+}
+
+export function decidingRule(rules, url) {
   const u = new URL(url);
   const target = u.pathname + u.search;
   let best = null;
@@ -44,5 +49,5 @@ export function isAllowed(rules, url) {
     if (!ruleToRegex(r.path).test(target)) continue;
     if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
   }
-  return best ? best.allow : true;
+  return best;
 }
