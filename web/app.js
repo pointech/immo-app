@@ -53,7 +53,24 @@ let user = null;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- Navigation ----------
-function show(screen) {
+function showLogin(message) {
+  user = null;
+  $('#tabs').hidden = true;
+  document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== 'screen-login'; });
+  if (message) say(message, 'error');
+}
+
+// Sans session valide, la base refuse tout : on renvoie vers la connexion au lieu d'afficher des erreurs.
+async function hasSession() {
+  const { data } = await db.auth.getSession();
+  if (data.session) return true;
+  await db.auth.signOut({ scope: 'local' }).catch(() => {});
+  showLogin('Votre session a expiré. Reconnectez-vous avec votre e-mail et votre mot de passe.');
+  return false;
+}
+
+async function show(screen) {
+  if (!(await hasSession())) return;
   document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== `screen-${screen}`; });
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.screen === screen));
   if (screen === 'news') loadNews();
@@ -67,7 +84,11 @@ $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = new FormData(e.target);
   const { error } = await db.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
-  if (error) say('Connexion impossible : e-mail ou mot de passe incorrect, ou compte pas encore confirmé.', 'error');
+  if (!error) return;
+  const why = /confirm/i.test(error.message)
+    ? 'votre adresse e-mail n’est pas encore confirmée. Cliquez le lien dans l’e-mail reçu de Supabase.'
+    : /invalid/i.test(error.message) ? 'e-mail ou mot de passe incorrect.' : error.message;
+  say(`Connexion impossible : ${why}`, 'error');
 });
 
 $('#signup-btn').addEventListener('click', async () => {
@@ -250,6 +271,7 @@ async function loadCriteria() {
 
 $('#criteria-form').addEventListener('submit', async e => {
   e.preventDefault();
+  if (!(await hasSession())) return;
   const f = new FormData(e.target);
   const postal = String(f.get('postal_codes') || '').split(/[\s,;]+/).filter(Boolean);
   const bad = postal.filter(c => !/^\d{4}$/.test(c));
