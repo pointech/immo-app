@@ -9,6 +9,14 @@ import { discoverAgencies } from './agencies/discover.js';
 import { readAgency } from './agencies/monitor.js';
 
 const env = process.env;
+
+// Résumé lisible dans GitHub (annotations) : permet de vérifier chaque recherche sans ouvrir la base.
+const report = [];
+function annotate() {
+  if (!env.GITHUB_ACTIONS || !report.length) return;
+  const text = report.join('\n').slice(0, 60000);
+  console.log('::notice title=Résumé de la recherche::' + text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A'));
+}
 const DRY_RUN = !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY;
 const ALL_TYPES = Object.keys(PROPERTY_TYPES);
 
@@ -26,6 +34,7 @@ async function runSources(sourceIds, wantedTypes) {
     try {
       const found = await src.fetchListings(wantedTypes);
       for (const l of found) listings.set(l.id, l);
+      for (const l of found.slice(0, 2)) report.push(`  ex. ${l.property_type} ${l.postal_code ?? '?'} ${l.city ?? ''} ${l.price ?? '?'}€ ${l.url}`);
       status.ok = found.length > 0;
       status.found = found.length;
       status.message = found.length ? null : "aucune annonce lue (le site a peut-être changé)";
@@ -33,6 +42,7 @@ async function runSources(sourceIds, wantedTypes) {
       status.message = e instanceof BlockedError ? e.message : `erreur : ${e.message}`;
     }
     console.log(`${src.label}: ${status.ok ? status.found + ' annonces' : status.message}`);
+    report.push(`[${src.id}] ${status.ok ? status.found + ' annonces' : 'KO : ' + status.message}`);
     statuses.push(status);
   }
   return { listings: [...listings.values()], statuses };
@@ -76,6 +86,7 @@ async function scanNewZones(db, prefs) {
   for (const [k] of todo) scanned[k] = new Date(now).toISOString();
   await db.from('app_settings').upsert({ key: 'agency_scan', value: JSON.stringify(scanned) });
   console.log(`Agences : ${found.length} trouvée(s) sur OpenStreetMap autour de ${todo.length} zone(s).`);
+  report.push(`[osm] ${found.length} agence(s) trouvée(s) autour de ${todo.length} zone(s)`);
 }
 
 async function runAgencies(db, prefs) {
@@ -85,6 +96,7 @@ async function runAgencies(db, prefs) {
     await scanNewZones(db, prefs);
   } catch (e) {
     console.warn(`Recherche d'agences impossible : ${e.message}`);
+    report.push(`[osm] KO : ${e.message}`);
   }
   const ids = [...new Set(prefs.flatMap(p => p.agencies ?? []))];
   if (!ids.length) return { listings, baseline };
@@ -105,6 +117,7 @@ async function runAgencies(db, prefs) {
     }
     await db.from('agencies').update(update).eq('id', agency.id);
     console.log(`Agence ${agency.name} : ${update.message}`);
+    report.push(`[agence] ${agency.name} (${update.listings_url ?? agency.website}) : ${update.ok ? '' : 'KO '}${update.message}`);
     await new Promise(r => setTimeout(r, 1000));
   }
   return { listings, baseline };
@@ -123,7 +136,7 @@ async function main() {
 
   const { data: prefs, error: prefErr } = await db.from('preferences').select('*');
   if (prefErr) throw prefErr;
-  if (!prefs.length) { console.log('Aucun utilisateur configuré pour le moment.'); return; }
+  if (!prefs.length) { console.log('Aucun utilisateur configuré pour le moment.'); report.push('aucun utilisateur configuré'); return; }
 
   const wantedTypes = prefs.some(p => !p.property_types?.length) ? ALL_TYPES
     : [...new Set(prefs.flatMap(p => p.property_types))];
@@ -150,6 +163,7 @@ async function main() {
     if (error) throw error;
   }
   console.log(`${fresh.length} nouvelles annonces sur ${listings.length} lues.`);
+  report.push(`${fresh.length} nouvelles annonces sur ${listings.length} lues`);
 
   // Première lecture réussie d'une source : on enregistre sans notifier (sinon avalanche de notifications).
   // Pareil pour la première lecture d'une agence : ces annonces servent de point de départ.
@@ -184,10 +198,13 @@ async function main() {
       }
     }
     console.log(`Utilisateur ${p.user_id.slice(0, 8)}… : ${mine.length} biens correspondants, ${sent} notification(s) envoyée(s).`);
+    report.push(`utilisateur : ${mine.length} biens correspondants, ${sent} notification(s)`);
   }
 
   await db.from('source_status').upsert(statuses, { onConflict: 'source' });
   await db.rpc('purge_old_listings');
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+main()
+  .catch(e => { console.error(e); report.push(`ERREUR : ${e.message}`); process.exitCode = 1; })
+  .finally(annotate);
