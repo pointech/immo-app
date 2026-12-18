@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Immo Alertes</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Immo Alertes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar"><h1>Immo Alertes</h1></header>
+
+  <main>
+    <p id="message" class="message" hidden></p>
+
+    <!-- Connexion -->
+    <section id="screen-login" class="screen" hidden>
+      <h2>Bienvenue</h2>
+      <p class="muted">Connectez-vous pour recevoir les nouveaux biens à vendre qui vous intéressent.</p>
+      <form id="login-form" class="card">
+        <label>Adresse e-mail<input type="email" name="email" autocomplete="email" required></label>
+        <label>Mot de passe<input type="password" name="password" autocomplete="current-password" minlength="6" required></label>
+        <button type="submit" class="primary">Se connecter</button>
+        <button type="button" id="signup-btn" class="secondary">Créer mon compte</button>
+      </form>
+    </section>
+
+    <!-- Nouveautés -->
+    <section id="screen-news" class="screen" hidden>
+      <h2>Nouveaux biens</h2>
+      <p id="news-empty" class="muted" hidden>Aucun bien pour l'instant. La recherche tourne toutes les heures : les nouveaux biens qui correspondent à vos critères apparaîtront ici.</p>
+      <ul id="news-list" class="listings"></ul>
+    </section>
+
+    <!-- Critères -->
+    <section id="screen-criteria" class="screen" hidden>
+      <h2>Mes critères</h2>
+      <form id="criteria-form">
+        <fieldset class="card">
+          <legend>Régions</legend>
+          <div id="regions" class="chips"></div>
+          <label>Codes postaux précis (facultatif, séparés par des virgules)
+            <input type="text" name="postal_codes" inputmode="numeric" placeholder="ex. 4000, 4020, 5000">
+          </label>
+          <p class="hint">Sans région ni code postal, toute la Belgique est surveillée.</p>
+        </fieldset>
+        <fieldset class="card">
+          <legend>Types de biens</legend>
+          <div id="types" class="chips"></div>
+          <p class="hint">Sans type coché, tous les types sont surveillés.</p>
+        </fieldset>
+        <fieldset class="card">
+          <legend>Prix (€)</legend>
+          <div class="row">
+            <label>Minimum<input type="number" name="price_min" inputmode="numeric" min="0" step="1000"></label>
+            <label>Maximum<input type="number" name="price_max" inputmode="numeric" min="0" step="1000"></label>
+          </div>
+        </fieldset>
+        <fieldset class="card">
+          <legend>Sites surveillés</legend>
+          <div id="sources" class="chips"></div>
+        </fieldset>
+        <button type="submit" class="primary">Enregistrer</button>
+      </form>
+    </section>
+
+    <!-- Réglages -->
+    <section id="screen-settings" class="screen" hidden>
+      <h2>Notifications</h2>
+      <div class="card">
+        <p id="push-status" class="muted"></p>
+        <p id="ios-help" class="hint" hidden>Sur iPhone : touchez le bouton <b>Partager</b> de Safari puis <b>Sur l'écran d'accueil</b>. Ouvrez ensuite Immo Alertes depuis l'icône pour activer les notifications.</p>
+        <button id="push-btn" class="primary" type="button">Activer les notifications</button>
+      </div>
+      <h2>État des sites</h2>
+      <ul id="source-status" class="card status-list"></ul>
+      <div class="card">
+        <p class="muted" id="account-email"></p>
+        <button id="logout-btn" class="secondary" type="button">Se déconnecter</button>
+      </div>
+    </section>
+  </main>
+
+  <nav id="tabs" class="tabs" hidden>
+    <button data-screen="news" class="active">Nouveautés</button>
+    <button data-screen="criteria">Critères</button>
+    <button data-screen="settings">Réglages</button>
+  </nav>
+</body>
+</html>
