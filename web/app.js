@@ -1,5 +1,6 @@
 import config from './config.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { findCommune, postalCodesAround } from './zones.js';
 
 const REGIONS = {
   'bruxelles': 'Bruxelles', 'brabant-wallon': 'Brabant wallon', 'brabant-flamand': 'Brabant flamand',
@@ -116,14 +117,54 @@ function chips(container, options, name, selected) {
     <label class="chip"><input type="checkbox" name="${name}" value="${value}" ${selected.includes(value) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('');
 }
 
+// ---------- Zones (commune + rayon) ----------
+let communes = null;
+let zones = [];
+async function loadCommunes() {
+  if (communes) return communes;
+  communes = await fetch('postcodes.json').then(r => r.json());
+  const names = [...new Map(communes.map(r => [`${r[0]} ${r[1]}`, r])).keys()];
+  $('#communes').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+  return communes;
+}
+function zoneCodes(list = zones) {
+  return new Set(communes ? list.flatMap(z => postalCodesAround(communes, z)) : []);
+}
+function renderZones() {
+  $('#zone-list').innerHTML = zones.map((z, i) => {
+    const n = communes ? postalCodesAround(communes, z).length : 0;
+    return `<li><div>${esc(z.name)} ${z.km ? `+ ${z.km} km` : '(commune seule)'}<small>${n} code(s) postal(aux)</small></div>
+      <button type="button" data-remove="${i}" aria-label="Retirer">Retirer</button></li>`;
+  }).join('');
+}
+$('#zone-list').addEventListener('click', e => {
+  const i = e.target.dataset.remove;
+  if (i !== undefined) { zones.splice(Number(i), 1); renderZones(); }
+});
+$('#zone-add-btn').addEventListener('click', async () => {
+  const rows = await loadCommunes();
+  const c = findCommune(rows, $('#zone-city').value);
+  if (!c) return say('Commune introuvable. Choisissez-la dans la liste proposée.', 'error');
+  zones.push({ name: `${c[1]} (${c[0]})`, zip: c[0], lat: c[2], lng: c[3], km: Number($('#zone-km').value) });
+  $('#zone-city').value = '';
+  renderZones();
+  say('Zone ajoutée. Pensez à enregistrer.');
+});
+
 async function loadCriteria() {
-  const { data: p, error } = await db.from('preferences').select('*').eq('user_id', user.id).single();
-  if (error) return say(`Impossible de charger vos critères : ${error.message}`, 'error');
+  const { data, error } = await db.from('preferences').select('*').eq('user_id', user.id).maybeSingle();
+  if (error) say(`Impossible de charger vos critères : ${error.message}`, 'error');
+  // Les listes s'affichent toujours, même si la base ne répond pas.
+  const p = { regions: [], postal_codes: [], zones: [], property_types: [], price_min: null, price_max: null, sources: Object.keys(SOURCES), ...(data ?? {}) };
+  await loadCommunes().catch(() => {});
+  zones = Array.isArray(p.zones) ? [...p.zones] : [];
+  renderZones();
+  const fromZones = zoneCodes();
   chips($('#regions'), REGIONS, 'regions', p.regions);
   chips($('#types'), TYPES, 'property_types', p.property_types);
   chips($('#sources'), SOURCES, 'sources', p.sources);
   const f = $('#criteria-form');
-  f.postal_codes.value = p.postal_codes.join(', ');
+  f.postal_codes.value = p.postal_codes.filter(c => !fromZones.has(c)).join(', ');
   f.price_min.value = p.price_min ?? '';
   f.price_max.value = p.price_max ?? '';
 }
@@ -137,15 +178,17 @@ $('#criteria-form').addEventListener('submit', async e => {
   const num = v => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10)));
   const sources = f.getAll('sources');
   if (!sources.length) return say('Gardez au moins un site coché.', 'error');
-  const { error } = await db.from('preferences').update({
+  const { error } = await db.from('preferences').upsert({
+    user_id: user.id,
     regions: f.getAll('regions'),
-    postal_codes: postal,
+    postal_codes: [...new Set([...postal, ...zoneCodes()])].sort(),
+    zones,
     property_types: f.getAll('property_types'),
     price_min: num(f.get('price_min')),
     price_max: num(f.get('price_max')),
     sources,
     updated_at: new Date().toISOString(),
-  }).eq('user_id', user.id);
+  }, { onConflict: 'user_id' });
   say(error ? `Enregistrement impossible : ${error.message}` : 'Critères enregistrés. Ils seront utilisés à la prochaine recherche (toutes les heures).', error ? 'error' : 'info');
 });
 

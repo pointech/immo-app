@@ -1,6 +1,6 @@
 // Service worker : reçoit les notifications même quand l'application est fermée.
-const CACHE = 'immo-alertes-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'immo-alertes-v2';
+const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'zones.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
