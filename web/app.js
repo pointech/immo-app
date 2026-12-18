@@ -60,7 +60,21 @@ try {
 } catch { /* hors ligne : on garde l'heure de l'appareil */ }
 
 // On garde seulement https://xxxx.supabase.co, même si l'adresse copiée contient /rest/v1/.
-const db = createClient(new URL(config.SUPABASE_URL.trim()).origin, config.SUPABASE_ANON_KEY.trim());
+// Connexion gardée en mémoire ET dans le navigateur : si le navigateur efface ou bloque son
+// stockage (extension, protection contre le pistage…), la connexion tient quand même.
+const memory = new Map();
+const sessionStorageAdapter = {
+  getItem: k => (memory.has(k) ? memory.get(k) : (() => { try { return localStorage.getItem(k); } catch { return null; } })()),
+  setItem: (k, v) => { memory.set(k, v); try { localStorage.setItem(k, v); } catch { /* mémoire seule */ } },
+  removeItem: k => { memory.delete(k); try { localStorage.removeItem(k); } catch { /* rien */ } },
+};
+const db = createClient(new URL(config.SUPABASE_URL.trim()).origin, config.SUPABASE_ANON_KEY.trim(), {
+  auth: {
+    storage: sessionStorageAdapter,
+    // Verrou simple : évite les blocages du verrou entre onglets de certains navigateurs.
+    lock: async (_name, _timeout, fn) => fn(),
+  },
+});
 let user = null;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -92,8 +106,14 @@ function storageWorks() {
 }
 
 async function hasSession() {
-  const { data, error } = await db.auth.getSession();
+  let { data, error } = await db.auth.getSession();
   if (data.session) return true;
+  // Session perdue juste après la connexion : on la remet à partir de celle reçue du serveur.
+  if (lastSession && lastSession.expires_at * 1000 > Date.now()) {
+    const restored = await db.auth.setSession({ access_token: lastSession.access_token, refresh_token: lastSession.refresh_token });
+    if (restored.data?.session) return true;
+    error = restored.error ?? error;
+  }
   const skew = lastSession ? clockSkewMinutes(lastSession) : 0;
   let why = 'Votre session a expiré. Reconnectez-vous avec votre e-mail et votre mot de passe.';
   if (Math.abs(skew) >= 2) {
