@@ -25,6 +25,18 @@ function say(text, kind = 'info') {
   if (text && kind !== 'error') setTimeout(() => { if (el.textContent === text) el.hidden = true; }, 5000);
 }
 
+// Pour comprendre une erreur d'accès : avec quel rôle la base reçoit-elle la demande ?
+async function roleHint(error) {
+  if (!error || error.code !== '42501') return '';
+  try {
+    const { data } = await db.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return ' [aucune session : reconnectez-vous]';
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return ` [rôle : ${payload.role ?? '?'}]`;
+  } catch { return ' [rôle : illisible]'; }
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -145,7 +157,9 @@ $('#zone-add-btn').addEventListener('click', async () => {
   const rows = await loadCommunes();
   const c = findCommune(rows, $('#zone-city').value);
   if (!c) return say('Commune introuvable. Choisissez-la dans la liste proposée.', 'error');
-  zones.push({ name: `${c[1]} (${c[0]})`, zip: c[0], lat: c[2], lng: c[3], km: Number($('#zone-km').value) });
+  const typed = $('#zone-city').value.trim().replace(/^\d{4}\s+/, '');
+  const label = typed && !/^\d{4}$/.test(typed) ? typed : c[1];
+  zones.push({ name: `${label} (${c[0]})`, zip: c[0], lat: c[2], lng: c[3], km: Number($('#zone-km').value) });
   $('#zone-city').value = '';
   renderZones();
   renderAgencies();
@@ -216,7 +230,7 @@ $('#agency-add-btn').addEventListener('click', async () => {
 
 async function loadCriteria() {
   const { data, error } = await db.from('preferences').select('*').eq('user_id', user.id).maybeSingle();
-  if (error) say(`Impossible de charger vos critères : ${error.message}`, 'error');
+  if (error) say(`Impossible de charger vos critères : ${error.message}${await roleHint(error)}`, 'error');
   // Les listes s'affichent toujours, même si la base ne répond pas.
   const p = { regions: [], postal_codes: [], zones: [], property_types: [], price_min: null, price_max: null, sources: Object.keys(SOURCES), ...(data ?? {}) };
   await loadCommunes().catch(() => {});
@@ -262,7 +276,7 @@ $('#criteria-form').addEventListener('submit', async e => {
     ({ error } = await db.from('preferences').upsert(row, { onConflict: 'user_id' }));
   }
 
-  say(error ? `Enregistrement impossible : ${error.message}` : 'Critères enregistrés. Ils seront utilisés à la prochaine recherche (toutes les heures).', error ? 'error' : 'info');
+  say(error ? `Enregistrement impossible : ${error.message}${await roleHint(error)}` : 'Critères enregistrés. Ils seront utilisés à la prochaine recherche (toutes les heures).', error ? 'error' : 'info');
 });
 
 // ---------- Notifications ----------
