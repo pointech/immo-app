@@ -45,10 +45,23 @@
         <fieldset class="card">
           <legend>Régions</legend>
           <div id="regions" class="chips"></div>
+          <div class="zones">
+            <p class="sub">Zones autour d'une commune</p>
+            <ul id="zone-list" class="zone-list"></ul>
+            <div class="row zone-add">
+              <label class="grow">Commune<input type="text" id="zone-city" list="communes" placeholder="ex. Mouscron, Courtrai, Lauwe" autocomplete="off"></label>
+              <label>Rayon<select id="zone-km">
+                <option value="0">Commune seule</option><option value="5">5 km</option><option value="10" selected>10 km</option>
+                <option value="15">15 km</option><option value="20">20 km</option><option value="30">30 km</option><option value="50">50 km</option>
+              </select></label>
+            </div>
+            <button type="button" id="zone-add-btn" class="secondary">Ajouter cette zone</button>
+            <datalist id="communes"></datalist>
+          </div>
           <label>Codes postaux précis (facultatif, séparés par des virgules)
             <input type="text" name="postal_codes" inputmode="numeric" placeholder="ex. 4000, 4020, 5000">
           </label>
-          <p class="hint">Sans région ni code postal, toute la Belgique est surveillée.</p>
+          <p class="hint">Un bien est gardé s'il est dans une des provinces cochées, une des zones ou un des codes postaux. Sans rien de tout ça, toute la Belgique est surveillée.</p>
         </fieldset>
         <fieldset class="card">
           <legend>Types de biens</legend>

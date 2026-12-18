@@ -10,3 +10,6 @@ grant select on public.app_settings to anon;
 grant all on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to authenticated, service_role;
 grant execute on function public.purge_old_listings() to service_role;
+
+-- Zones "commune + rayon" choisies dans l'application.
+alter table public.preferences add column if not exists zones jsonb not null default '[]';
