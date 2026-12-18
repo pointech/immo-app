@@ -9,7 +9,14 @@ export function normalize(s) {
 export function findCommune(rows, text) {
   const q = normalize(text);
   if (!q) return null;
-  if (/^\d{4}$/.test(q)) return rows.find(r => r[0] === q) ?? null;
+  // Code postal seul : on prend la commune la plus centrale de ce code (souvent la ville principale).
+  if (/^\d{4}$/.test(q)) {
+    const same = rows.filter(r => r[0] === q);
+    if (!same.length) return null;
+    const lat = same.reduce((t, r) => t + r[2], 0) / same.length;
+    const lng = same.reduce((t, r) => t + r[3], 0) / same.length;
+    return same.sort((a, b) => distanceKm(lat, lng, a[2], a[3]) - distanceKm(lat, lng, b[2], b[3]))[0];
+  }
   // "8930 Lauwe" (choix dans la liste) ou "Lauwe"
   const m = q.match(/^(\d{4}) (.+)$/);
   if (m) return rows.find(r => r[0] === m[1] && normalize(r[1]) === m[2]) ?? null;
