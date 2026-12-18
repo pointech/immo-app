@@ -62,3 +62,15 @@ test('critères pour une annonce d’agence', () => {
   const n = buildPayload([{ ...l, id: 'a', agency_name: 'Immo Mouscron', url: 'https://x' }]);
   assert.equal(n.title, 'Nouveau chez Immo Mouscron');
 });
+
+test('Agence : commune retrouvée dans le texte ou dans l’adresse de la fiche', async () => {
+  const { extractListingLinks } = await import('../src/agencies/monitor.js');
+  const html = `<ul>
+    <li class="item"><a href="/a-vendre/maison-4-chambres-12345">Maison 4 chambres</a><p>7700 Mouscron</p></li>
+    <li class="item"><a href="/fr/a-vendre/maison/menen/67890">Belle maison</a></li>
+  </ul>`;
+  const out = extractListingLinks(html, 'https://agence.test/a-vendre', { id: 'osm:1', name: 'Test' });
+  assert.equal(out[0].city, 'Mouscron');
+  assert.equal(out[0].postal_code, '7700');
+  assert.equal(out[1].postal_code, '8930');
+});

@@ -20,7 +20,8 @@ const CODES_PER_SEARCH = 40;
 
 export function searchUrl(category, page = 1, postalCodes = []) {
   const codes = postalCodes.length ? `&postalCodes=${postalCodes.map(c => 'BE-' + c).join(',')}` : '';
-  return `https://www.immoweb.be/fr/search-results/${category}/a-vendre?countries=BE${codes}&page=${page}`;
+  // robots.txt interdit aussi "countries=" : la zone se donne seulement par codes postaux.
+  return `https://www.immoweb.be/fr/search-results/${category}/a-vendre?page=${page}${codes}`;
 }
 
 export function parse(json) {

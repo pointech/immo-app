@@ -20,7 +20,7 @@ test('Immoweb : lecture des résultats', () => {
     property_type: 'house', image_url: 'https://img/1.jpg',
   });
   assert.deepEqual(immoweb.parse({}), []);
-  assert.match(immoweb.searchUrl('maison'), /search-results\/maison\/a-vendre\?countries=BE/);
+  assert.doesNotMatch(immoweb.searchUrl('maison'), /countries|orderBy/);
 });
 
 test('Immovlan : lecture de la page de résultats', () => {
@@ -73,7 +73,7 @@ test('Semaine écoulée : dates, recherche par codes postaux et pages suivantes'
   assert.equal(parseDate('Hier'), null);
   assert.equal(parseDate('2999-01-01'), null);
 
-  assert.match(immoweb.searchUrl('maison', 2, ['7700', '8500']), /postalCodes=BE-7700,BE-8500&page=2$/);
+  assert.match(immoweb.searchUrl('maison', 2, ['7700', '8500']), /a-vendre\?page=2&postalCodes=BE-7700,BE-8500$/);
   const recent = new Date(Date.now() - 86400_000).toISOString();
   const old = new Date(Date.now() - 10 * 86400_000).toISOString();
   const [l] = immoweb.parse({ results: [{ id: 1, property: { type: 'HOUSE', location: { postalCode: '7700', locality: 'Mouscron' } }, publication: { creationDate: recent } }] });
@@ -83,9 +83,21 @@ test('Semaine écoulée : dates, recherche par codes postaux et pages suivantes'
   assert.equal(immoweb.needNextPage(page(recent).slice(0, 5)), false);
   assert.ok(sinceDate() < new Date());
 
-  const u = new URL(deuxememain.searchUrl({ zip: '7700', km: 10 }, 100));
-  assert.equal(u.searchParams.get('postcode'), '7700');
-  assert.equal(u.searchParams.get('distanceMeters'), '10000');
-  assert.equal(u.searchParams.get('offset'), '100');
   assert.match(immovlan.searchUrl(['house'], 2), /&page=2$/);
+  assert.doesNotMatch(immovlan.searchUrl(['house']), /sort/);
+  const next = '<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({ props: { pageProps: { searchRequestAndResponse: { listings: [{ itemId: 'm9', title: 'Maison à vendre', vipUrl: '/v/immo/maisons-a-vendre/m9-maison', location: { cityName: 'Mouscron' } }] } } } }) + '</script>';
+  assert.equal(deuxememain.parsePage(next)[0].id, '2ememain:m9');
+});
+
+test('Notaires : lecture des fiches immo.notaire.be', async () => {
+  const notaire = await import('../src/sources/notaire.js');
+  const html = `<div class="property-card"><a href="/fr/lappartement-1-chambre-au-3e-etage/a-vendre/32-oorlogsinvalidenlaan-8434-middelkerke/185193"><h3>L'appartement 1 chambre</h3></a><p>Vente online · 149.000 €</p></div>`;
+  const [l] = notaire.parse(html, 'https://immo.notaire.be/fr/biens-a-vendre');
+  assert.equal(l.id, 'notaire:185193');
+  assert.equal(l.postal_code, '8434');
+  assert.equal(l.city, 'Middelkerke');
+  assert.equal(l.price, 149000);
+  assert.equal(l.property_type, 'apartment');
+  assert.match(l.title, /^\[Vente online\]/);
+  assert.equal(notaire.searchUrl('hainaut', 2), 'https://immo.notaire.be/fr/biens-a-vendre-dans-la-province/hainaut?province=WHT&page=2');
 });

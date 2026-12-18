@@ -10,7 +10,7 @@ const TYPES = {
 
 export function searchUrl(wantedTypes, page = 1) {
   const t = [...new Set(wantedTypes.map(x => TYPES[x]).filter(Boolean))].join(',');
-  return `https://immovlan.be/fr/immobilier?transactiontypes=a-vendre${t ? '&propertytypes=' + t : ''}&sortby=zoekbu&sortdirection=descending&noindex=1${page > 1 ? '&page=' + page : ''}`;
+  return `https://immovlan.be/fr/immobilier?transactiontypes=a-vendre${t ? '&propertytypes=' + t : ''}${page > 1 ? '&page=' + page : ''}`;   // pas de tri : interdit par robots.txt
 }
 
 // Liens d'annonce : /fr/detail/<type>/a-vendre/<code postal>/<commune>/<id>

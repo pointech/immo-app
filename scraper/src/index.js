@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { SOURCES } from './sources/index.js';
+import { SOURCES, ALWAYS_ON } from './sources/index.js';
 import { matches } from './match.js';
 import { PROPERTY_TYPES } from './types.js';
 import { BlockedError } from './http.js';
@@ -141,7 +141,7 @@ async function main() {
 
   const wantedTypes = prefs.some(p => !p.property_types?.length) ? ALL_TYPES
     : [...new Set(prefs.flatMap(p => p.property_types))];
-  const wantedSources = [...new Set(prefs.flatMap(p => p.sources?.length ? p.sources : SOURCES.map(s => s.id)))];
+  const wantedSources = [...new Set([...ALWAYS_ON, ...prefs.flatMap(p => p.sources?.length ? p.sources : SOURCES.map(s => s.id))])];
 
   const { data: previous } = await db.from('source_status').select('source, ok, found');
   const everOk = new Set((previous ?? []).filter(s => s.ok || s.found > 0).map(s => s.source));
@@ -150,6 +150,7 @@ async function main() {
   const allHaveCodes = prefs.every(p => p.postal_codes?.length && !p.regions?.length);
   const area = {
     postalCodes: allHaveCodes ? [...new Set(prefs.flatMap(p => p.postal_codes))].sort() : [],
+    regions: [...new Set(prefs.flatMap(p => p.regions ?? []))],
     zones: [...new Map(prefs.flatMap(p => p.zones ?? []).map(z => [`${z.zip}:${z.km}`, z])).values()],
   };
   // Si la zone ou les types changent, la recherche ramène d'un coup les annonces de la semaine :
@@ -176,6 +177,12 @@ async function main() {
     const clean = rows.map(({ agency_name, ...row }) => ({ ...row, first_seen_at: row.first_seen_at ?? now }));
     const { error } = await db.from('listings').upsert(clean, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw error;
+  }
+  // Annonces déjà connues : on met à jour ce qu'on lit (prix, commune…) sans toucher à leur date.
+  for (const rows of chunk(listings.filter(l => known.has(l.id)), 200)) {
+    const clean = rows.map(({ agency_name, first_seen_at, ...row }) => row);
+    const { error } = await db.from('listings').upsert(clean, { onConflict: 'id' });
+    if (error) console.warn(`Mise à jour des annonces : ${error.message}`);
   }
   console.log(`${fresh.length} nouvelles annonces sur ${listings.length} lues.`);
   report.push(`${fresh.length} nouvelles annonces sur ${listings.length} lues`);
