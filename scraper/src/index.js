@@ -1,0 +1,133 @@
+import { createClient } from '@supabase/supabase-js';
+import { SOURCES } from './sources/index.js';
+import { matches } from './match.js';
+import { PROPERTY_TYPES } from './types.js';
+import { BlockedError } from './http.js';
+import { buildPayload, configurePush, sendToSubscriptions } from './notify.js';
+import { generateVAPIDKeys } from 'web-push';
+
+const env = process.env;
+const DRY_RUN = !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY;
+const ALL_TYPES = Object.keys(PROPERTY_TYPES);
+
+function chunk(arr, n) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+}
+
+async function runSources(sourceIds, wantedTypes) {
+  const listings = new Map();
+  const statuses = [];
+  for (const src of SOURCES.filter(s => sourceIds.includes(s.id))) {
+    const status = { source: src.id, last_run_at: new Date().toISOString(), ok: false, found: 0, message: null };
+    try {
+      const found = await src.fetchListings(wantedTypes);
+      for (const l of found) listings.set(l.id, l);
+      status.ok = found.length > 0;
+      status.found = found.length;
+      status.message = found.length ? null : "aucune annonce lue (le site a peut-être changé)";
+    } catch (e) {
+      status.message = e instanceof BlockedError ? e.message : `erreur : ${e.message}`;
+    }
+    console.log(`${src.label}: ${status.ok ? status.found + ' annonces' : status.message}`);
+    statuses.push(status);
+  }
+  return { listings: [...listings.values()], statuses };
+}
+
+// Clés de notification : créées automatiquement la première fois et gardées dans la base.
+async function vapidKeys(db) {
+  const { data, error } = await db.from('app_settings').select('key, value').in('key', ['vapid_public_key', 'vapid_private_key']);
+  if (error) throw error;
+  const found = Object.fromEntries(data.map(r => [r.key, r.value]));
+  if (found.vapid_public_key && found.vapid_private_key) {
+    return { publicKey: found.vapid_public_key, privateKey: found.vapid_private_key };
+  }
+  const keys = generateVAPIDKeys();
+  const { error: insErr } = await db.from('app_settings').upsert([
+    { key: 'vapid_public_key', value: keys.publicKey },
+    { key: 'vapid_private_key', value: keys.privateKey },
+  ]);
+  if (insErr) throw insErr;
+  console.log('Clés de notification créées.');
+  return keys;
+}
+
+async function main() {
+  if (DRY_RUN) {
+    console.log('Mode test (pas de base de données) : on lit seulement les sites.');
+    const { listings } = await runSources(SOURCES.map(s => s.id), ALL_TYPES);
+    for (const l of listings.slice(0, 20)) console.log(JSON.stringify(l));
+    return;
+  }
+
+  const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const vapid = await vapidKeys(db);
+
+  const { data: prefs, error: prefErr } = await db.from('preferences').select('*');
+  if (prefErr) throw prefErr;
+  if (!prefs.length) { console.log('Aucun utilisateur configuré pour le moment.'); return; }
+
+  const wantedTypes = prefs.some(p => !p.property_types?.length) ? ALL_TYPES
+    : [...new Set(prefs.flatMap(p => p.property_types))];
+  const wantedSources = [...new Set(prefs.flatMap(p => p.sources?.length ? p.sources : SOURCES.map(s => s.id)))];
+
+  const { data: previous } = await db.from('source_status').select('source, ok, found');
+  const everOk = new Set((previous ?? []).filter(s => s.ok || s.found > 0).map(s => s.source));
+
+  const { listings, statuses } = await runSources(wantedSources, wantedTypes);
+
+  // Quelles annonces sont vraiment nouvelles ?
+  const known = new Set();
+  for (const ids of chunk(listings.map(l => l.id), 200)) {
+    const { data, error } = await db.from('listings').select('id').in('id', ids);
+    if (error) throw error;
+    data.forEach(r => known.add(r.id));
+  }
+  const fresh = listings.filter(l => !known.has(l.id));
+  for (const rows of chunk(fresh, 200)) {
+    const { error } = await db.from('listings').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  console.log(`${fresh.length} nouvelles annonces sur ${listings.length} lues.`);
+
+  // Première lecture réussie d'une source : on enregistre sans notifier (sinon avalanche de notifications).
+  const notifiable = fresh.filter(l => everOk.has(l.source));
+
+  const notifiableIds = new Set(notifiable.map(l => l.id));
+
+  let subs = [];
+  if (notifiable.length) {
+    const { data, error } = await db.from('push_subscriptions').select('*');
+    if (error) throw error;
+    subs = data;
+  }
+  configurePush({ ...vapid, subject: env.VAPID_SUBJECT || 'https://github.com/pointech/immo-app' });
+
+  for (const p of prefs) {
+    const mine = fresh.filter(l => matches(l, p));
+    if (!mine.length) continue;
+    const rows = mine.map(l => ({ user_id: p.user_id, listing_id: l.id }));
+    const { error } = await db.from('matches').upsert(rows, { onConflict: 'user_id,listing_id', ignoreDuplicates: true });
+    if (error) throw error;
+
+    const toNotify = mine.filter(l => notifiableIds.has(l.id));
+    let sent = 0;
+    if (toNotify.length && p.notifications_enabled) {
+      const result = await sendToSubscriptions(subs.filter(s => s.user_id === p.user_id), buildPayload(toNotify));
+      sent = result.sent;
+      if (result.expired.length) await db.from('push_subscriptions').delete().in('endpoint', result.expired);
+      if (sent) {
+        await db.from('matches').update({ notified: true })
+          .eq('user_id', p.user_id).in('listing_id', toNotify.map(l => l.id));
+      }
+    }
+    console.log(`Utilisateur ${p.user_id.slice(0, 8)}… : ${mine.length} biens correspondants, ${sent} notification(s) envoyée(s).`);
+  }
+
+  await db.from('source_status').upsert(statuses, { onConflict: 'source' });
+  await db.rpc('purge_old_listings');
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

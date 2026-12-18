@@ -1,0 +1,17 @@
+{
+  "name": "immo-alertes-scraper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Recherche horaire d'annonces immobilières en Belgique et envoi de notifications.",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "cheerio": "^1.2.0",
+    "web-push": "^4.0.0"
+  }
+}
