@@ -11,7 +11,7 @@ const TYPES = {
   house: 'Maison', apartment: 'Appartement', land: 'Terrain', investment: 'Immeuble de rapport',
   commercial: 'Commerce / bureau', garage: 'Garage / parking', other: 'Autre',
 };
-const SOURCES = { immoweb: 'Immoweb', immovlan: 'Immovlan', zimmo: 'Zimmo', '2ememain': '2ememain' };
+const SOURCES = { immoweb: 'Immoweb', immovlan: 'Immovlan', zimmo: 'Zimmo', '2ememain': '2ememain', notaire: 'Notaires' };
 
 const $ = sel => document.querySelector(sel);
 const euro = new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -327,7 +327,8 @@ async function loadCriteria() {
   loadAgencies();
   chips($('#regions'), REGIONS, 'regions', p.regions);
   chips($('#types'), TYPES, 'property_types', p.property_types);
-  chips($('#sources'), SOURCES, 'sources', p.sources);
+  const { notaire, ...pickable } = SOURCES;   // notaires : toujours inclus
+  chips($('#sources'), pickable, 'sources', p.sources);
   const f = $('#criteria-form');
   f.postal_codes.value = p.postal_codes.filter(c => !fromZones.has(c)).join(', ');
   f.price_min.value = p.price_min ?? '';

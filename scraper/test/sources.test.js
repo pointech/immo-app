@@ -88,3 +88,16 @@ test('Semaine écoulée : dates, recherche par codes postaux et pages suivantes'
   const next = '<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({ props: { pageProps: { searchRequestAndResponse: { listings: [{ itemId: 'm9', title: 'Maison à vendre', vipUrl: '/v/immo/maisons-a-vendre/m9-maison', location: { cityName: 'Mouscron' } }] } } } }) + '</script>';
   assert.equal(deuxememain.parsePage(next)[0].id, '2ememain:m9');
 });
+
+test('Notaires : lecture des fiches immo.notaire.be', async () => {
+  const notaire = await import('../src/sources/notaire.js');
+  const html = `<div class="property-card"><a href="/fr/lappartement-1-chambre-au-3e-etage/a-vendre/32-oorlogsinvalidenlaan-8434-middelkerke/185193"><h3>L'appartement 1 chambre</h3></a><p>Vente online · 149.000 €</p></div>`;
+  const [l] = notaire.parse(html, 'https://immo.notaire.be/fr/biens-a-vendre');
+  assert.equal(l.id, 'notaire:185193');
+  assert.equal(l.postal_code, '8434');
+  assert.equal(l.city, 'Middelkerke');
+  assert.equal(l.price, 149000);
+  assert.equal(l.property_type, 'apartment');
+  assert.match(l.title, /^\[Vente online\]/);
+  assert.equal(notaire.searchUrl('hainaut', 2), 'https://immo.notaire.be/fr/biens-a-vendre-dans-la-province/hainaut?province=WHT&page=2');
+});

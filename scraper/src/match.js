@@ -10,7 +10,7 @@ export function matches(listing, prefs) {
     }
     return true;
   }
-  if (prefs.sources?.length && !prefs.sources.includes(listing.source)) return false;
+  if (prefs.sources?.length && !prefs.sources.includes(listing.source) && listing.source !== 'notaire') return false;
 
   if (prefs.property_types?.length && !prefs.property_types.includes(listing.property_type)) return false;
 
