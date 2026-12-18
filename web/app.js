@@ -33,7 +33,8 @@ if (!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY) {
   throw new Error('config manquante');
 }
 
-const db = createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
+// On garde seulement https://xxxx.supabase.co, même si l'adresse copiée contient /rest/v1/.
+const db = createClient(new URL(config.SUPABASE_URL.trim()).origin, config.SUPABASE_ANON_KEY.trim());
 let user = null;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
