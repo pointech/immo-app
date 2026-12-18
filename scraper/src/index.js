@@ -62,7 +62,7 @@ async function main() {
     return;
   }
 
-  const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const db = createClient(new URL(env.SUPABASE_URL.trim()).origin, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
   const vapid = await vapidKeys(db);
 
   const { data: prefs, error: prefErr } = await db.from('preferences').select('*');

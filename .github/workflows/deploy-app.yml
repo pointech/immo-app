@@ -31,7 +31,7 @@ jobs:
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::error::Ajoutez les secrets SUPABASE_URL et SUPABASE_ANON_KEY (voir le README)."; exit 1
           fi
-          node -e 'const c={SUPABASE_URL:process.env.SUPABASE_URL.trim(),SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY.trim()};require("fs").writeFileSync("web/config.js","export default "+JSON.stringify(c,null,2)+";\n")'
+          node -e 'const c={SUPABASE_URL:new URL(process.env.SUPABASE_URL.trim()).origin,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY.trim()};require("fs").writeFileSync("web/config.js","export default "+JSON.stringify(c,null,2)+";\n")'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
