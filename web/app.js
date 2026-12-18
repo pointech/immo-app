@@ -185,6 +185,11 @@ async function ensurePreferences() {
 }
 
 // ---------- Nouveautés ----------
+// Titre de l'annonce (souvent : chambres, surface, rue), sans le nom de l'agence devant.
+function detail(l) {
+  const t = String(l.title ?? '').replace(/^[^:]{1,60} : /, '').trim();
+  return t && t.toLowerCase() !== String(l.title ?? '').split(' : ')[0].toLowerCase() ? t.slice(0, 140) : '';
+}
 async function loadNews() {
   const { data, error } = await db.from('matches')
     .select('created_at, listing:listings(*)')
@@ -197,8 +202,9 @@ async function loadNews() {
       ${l.image_url ? `<img src="${esc(l.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="noimg">🏠</div>'}
       <div class="info">
         <strong>${l.price ? euro.format(l.price) : 'Prix non communiqué'}</strong>
-        <span>${esc(TYPES[l.property_type] ?? 'Bien')}${l.city ? ' · ' + esc(l.postal_code ?? '') + ' ' + esc(l.city) : ''}</span>
-        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · en ligne depuis le ${when.format(new Date(created_at))}</small>
+        <span>${esc(TYPES[l.property_type] ?? 'Bien')} · 📍 ${l.city || l.postal_code ? esc([l.postal_code, l.city].filter(Boolean).join(' ')) : 'commune non indiquée'}</span>
+        ${detail(l) ? `<span class="detail">${esc(detail(l))}</span>` : ''}
+        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · vu le ${when.format(new Date(created_at))}</small>
       </div>
     </a></li>`).join('');
 }

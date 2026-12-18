@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 import { politeFetch } from '../http.js';
 import { normalizePropertyType } from '../types.js';
 import { makeListing } from '../util.js';
+import { findCommuneIn } from '../regions.js';
 import { createHash } from 'node:crypto';
 
 const FOR_SALE = /(a-vendre|à vendre|a vendre|vente|acheter|te-koop|te koop|kopen|aanbod|nos biens|nos-biens|biens|panden|for-sale|for sale|buy|properties|propriet)/i;
@@ -73,8 +74,10 @@ export function extractListingLinks(html, pageUrl, agency) {
       .map((_, n) => $(n).text()).get().join(' ').replace(/\s+/g, ' ').trim();
     if (/vendu|verkocht|sold|sous option|onder optie|louer|à louer|te huur/i.test(text) && !/a vendre|à vendre|te koop/i.test(text)) return;
     const price = text.match(/(\d{1,3}(?:[ .\u00a0]\d{3})+)\s*€|€\s*(\d{1,3}(?:[ .\u00a0]\d{3})+)/);
-    const postal = text.match(/\b([1-9]\d{3})\s+[A-ZÀ-Ü][\wÀ-ü'-]+/);
+    const postal = text.match(/\b([1-9]\d{3})\s+([A-ZÀ-Ü][\wÀ-ü'-]+(?:[ -][A-ZÀ-Ü][\wÀ-ü'-]+)?)/);
     const title = (scope.find('h1, h2, h3, h4').first().text() || $(a).attr('title') || $(a).text()).replace(/\s+/g, ' ').trim();
+    // Situation : code postal + commune dans le texte, sinon un nom de commune dans l'adresse ou le titre.
+    const place = postal ? null : findCommuneIn(decodeURIComponent(path).replace(/[-_/]/g, ' '), title, text);
     const img = scope.find('img').first();
     const imgUrl = img.attr('data-src') || img.attr('src');
 
@@ -84,8 +87,8 @@ export function extractListingLinks(html, pageUrl, agency) {
       url,
       title: title ? `${agency.name} : ${title}` : agency.name,
       price: price ? (price[1] || price[2]) : null,
-      postalCode: postal?.[1] ?? null,
-      city: null,
+      postalCode: postal?.[1] ?? place?.zip ?? null,
+      city: postal?.[2] ?? place?.city ?? null,
       propertyType: normalizePropertyType(path, title),
       imageUrl: imgUrl ? (cleanUrl(imgUrl, pageUrl)?.toString() ?? null) : null,
     });

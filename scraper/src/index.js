@@ -177,6 +177,12 @@ async function main() {
     const { error } = await db.from('listings').upsert(clean, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw error;
   }
+  // Annonces déjà connues : on met à jour ce qu'on lit (prix, commune…) sans toucher à leur date.
+  for (const rows of chunk(listings.filter(l => known.has(l.id)), 200)) {
+    const clean = rows.map(({ agency_name, first_seen_at, ...row }) => row);
+    const { error } = await db.from('listings').upsert(clean, { onConflict: 'id' });
+    if (error) console.warn(`Mise à jour des annonces : ${error.message}`);
+  }
   console.log(`${fresh.length} nouvelles annonces sur ${listings.length} lues.`);
   report.push(`${fresh.length} nouvelles annonces sur ${listings.length} lues`);
 

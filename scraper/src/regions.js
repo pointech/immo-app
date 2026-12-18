@@ -61,3 +61,24 @@ export function postalCodeFromCity(city) {
   const first = normalizeName(String(city).split(/[(,\/-]/)[0]);
   return idx.get(first) ?? null;
 }
+
+// Cherche un nom de commune belge dans des textes (adresse de la page, titre, texte de la fiche).
+// Renvoie { zip, city } ou null. Les noms les plus longs passent d'abord ("Mouscron" avant "Mons").
+let nameList;
+export function findCommuneIn(...texts) {
+  if (!nameList) {
+    const rows = JSON.parse(readFileSync(new URL('./data/postcodes.json', import.meta.url), 'utf8'));
+    const seen = new Map();
+    for (const [zip, city] of rows) {
+      const key = normalizeName(city);
+      if (key.length >= 4 && !seen.has(key)) seen.set(key, { zip, city });
+    }
+    nameList = [...seen].sort((a, b) => b[0].length - a[0].length);
+  }
+  for (const t of texts) {
+    const hay = ` ${normalizeName(t)} `;
+    if (hay.length < 6) continue;
+    for (const [key, v] of nameList) if (hay.includes(` ${key} `)) return v;
+  }
+  return null;
+}
