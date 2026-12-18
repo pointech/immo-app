@@ -5,6 +5,8 @@ import { PROPERTY_TYPES } from './types.js';
 import { BlockedError } from './http.js';
 import { buildPayload, configurePush, sendToSubscriptions } from './notify.js';
 import { generateVAPIDKeys } from 'web-push';
+import { discoverAgencies } from './agencies/discover.js';
+import { readAgency } from './agencies/monitor.js';
 
 const env = process.env;
 const DRY_RUN = !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY;
@@ -54,6 +56,60 @@ async function vapidKeys(db) {
   return keys;
 }
 
+// ---------- Agences ----------
+const SCAN_EVERY_MS = 7 * 24 * 3600 * 1000;
+
+async function scanNewZones(db, prefs) {
+  const zones = new Map();
+  for (const p of prefs) for (const z of p.zones ?? []) zones.set(`${z.zip}:${z.km}`, z);
+  if (!zones.size) return;
+  const { data } = await db.from('app_settings').select('value').eq('key', 'agency_scan').maybeSingle();
+  const scanned = data ? JSON.parse(data.value) : {};
+  const now = Date.now();
+  const todo = [...zones].filter(([k]) => !scanned[k] || now - Date.parse(scanned[k]) > SCAN_EVERY_MS);
+  if (!todo.length) return;
+  const found = await discoverAgencies(todo.map(([, z]) => z));
+  if (found.length) {
+    const { error } = await db.from('agencies').upsert(found, { onConflict: 'id' });
+    if (error) throw error;
+  }
+  for (const [k] of todo) scanned[k] = new Date(now).toISOString();
+  await db.from('app_settings').upsert({ key: 'agency_scan', value: JSON.stringify(scanned) });
+  console.log(`Agences : ${found.length} trouvée(s) sur OpenStreetMap autour de ${todo.length} zone(s).`);
+}
+
+async function runAgencies(db, prefs) {
+  const listings = [];
+  const baseline = new Set();
+  try {
+    await scanNewZones(db, prefs);
+  } catch (e) {
+    console.warn(`Recherche d'agences impossible : ${e.message}`);
+  }
+  const ids = [...new Set(prefs.flatMap(p => p.agencies ?? []))];
+  if (!ids.length) return { listings, baseline };
+  const { data: agencies, error } = await db.from('agencies').select('*').in('id', ids);
+  if (error) { console.warn(`Agences : ${error.message}`); return { listings, baseline }; }
+
+  for (const agency of agencies) {
+    const firstTime = !agency.ok;
+    const update = { last_run_at: new Date().toISOString(), ok: false, message: null };
+    try {
+      const { listingsUrl, items } = await readAgency(agency);
+      update.listings_url = listingsUrl;
+      update.ok = items.length > 0;
+      update.message = items.length ? `${items.length} annonce(s) lue(s)` : 'aucune annonce lisible sur la page';
+      for (const l of items) { listings.push(l); if (firstTime) baseline.add(l.id); }
+    } catch (e) {
+      update.message = e instanceof BlockedError ? e.message : `erreur : ${e.message}`;
+    }
+    await db.from('agencies').update(update).eq('id', agency.id);
+    console.log(`Agence ${agency.name} : ${update.message}`);
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  return { listings, baseline };
+}
+
 async function main() {
   if (DRY_RUN) {
     console.log('Mode test (pas de base de données) : on lit seulement les sites.');
@@ -76,7 +132,9 @@ async function main() {
   const { data: previous } = await db.from('source_status').select('source, ok, found');
   const everOk = new Set((previous ?? []).filter(s => s.ok || s.found > 0).map(s => s.source));
 
-  const { listings, statuses } = await runSources(wantedSources, wantedTypes);
+  const { listings: siteListings, statuses } = await runSources(wantedSources, wantedTypes);
+  const agencyRun = await runAgencies(db, prefs);
+  const listings = [...new Map([...siteListings, ...agencyRun.listings].map(l => [l.id, l])).values()];
 
   // Quelles annonces sont vraiment nouvelles ?
   const known = new Set();
@@ -87,13 +145,15 @@ async function main() {
   }
   const fresh = listings.filter(l => !known.has(l.id));
   for (const rows of chunk(fresh, 200)) {
-    const { error } = await db.from('listings').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
+    const clean = rows.map(({ agency_name, ...row }) => row);
+    const { error } = await db.from('listings').upsert(clean, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw error;
   }
   console.log(`${fresh.length} nouvelles annonces sur ${listings.length} lues.`);
 
   // Première lecture réussie d'une source : on enregistre sans notifier (sinon avalanche de notifications).
-  const notifiable = fresh.filter(l => everOk.has(l.source));
+  // Pareil pour la première lecture d'une agence : ces annonces servent de point de départ.
+  const notifiable = fresh.filter(l => (l.source === 'agence' ? !agencyRun.baseline.has(l.id) : everOk.has(l.source)));
 
   const notifiableIds = new Set(notifiable.map(l => l.id));
 
@@ -106,7 +166,7 @@ async function main() {
   configurePush({ ...vapid, subject: env.VAPID_SUBJECT || 'https://github.com/pointech/immo-app' });
 
   for (const p of prefs) {
-    const mine = fresh.filter(l => matches(l, p));
+    const mine = fresh.filter(l => !agencyRun.baseline.has(l.id) && matches(l, p));
     if (!mine.length) continue;
     const rows = mine.map(l => ({ user_id: p.user_id, listing_id: l.id }));
     const { error } = await db.from('matches').upsert(rows, { onConflict: 'user_id,listing_id', ignoreDuplicates: true });

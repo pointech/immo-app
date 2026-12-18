@@ -15,6 +15,8 @@ Une application pour téléphone qui cherche **toutes les heures** les nouveaux 
 | Zimmo | Agences | Site très protégé contre les robots, peut être bloqué. |
 | 2ememain | Particuliers | Rubrique Immobilier, ventes uniquement. |
 
+**Agences immobilières** : autour de vos zones (ex. Mouscron + 10 km), l'application trouve les agences sur OpenStreetMap (une fois par semaine par zone). Vous cochez celles à surveiller dans **Critères > Agences immobilières**, et vous pouvez en ajouter une à la main. Chaque heure, la page « à vendre » de chaque agence cochée est relue et les nouveaux liens d'annonces sont signalés. Le prix et le type ne sont pas toujours lisibles sur ces sites : dans ce cas l'annonce est gardée quand même. La première lecture d'une agence sert de point de départ, sans notification.
+
 L'écran **Réglages > État des sites** montre, après chaque recherche, quels sites ont bien répondu.
 
 ### Limites à connaître
