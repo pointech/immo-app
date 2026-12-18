@@ -74,3 +74,21 @@ test('Agence : commune retrouvée dans le texte ou dans l’adresse de la fiche'
   assert.equal(out[0].postal_code, '7700');
   assert.equal(out[1].postal_code, '8930');
 });
+
+test('Agence : photo "paresseuse" et fiche détaillée (photo, prix)', async () => {
+  const { extractListingLinks, parseDetail } = await import('../src/agencies/monitor.js');
+  const html = `<ul>
+    <li class="property"><a href="/fr/bien/maison-12345"><picture><source data-srcset="/img/a.webp 1x, /img/a2.webp 2x"><img src="data:image/gif;base64,R0"></picture>Maison</a></li>
+    <li class="property"><a href="/fr/bien/appartement-67890"><div style="background-image: url('https://cdn.test/b.jpg')"></div>Appartement</a></li>
+  </ul>`;
+  const out = extractListingLinks(html, 'https://agence.test/fr/a-vendre', { id: 'osm:2', name: 'Test' });
+  assert.equal(out[0].image_url, 'https://agence.test/img/a.webp');
+  assert.equal(out[1].image_url, 'https://cdn.test/b.jpg');
+
+  const d = parseDetail(`<html><head><meta property="og:image" content="https://cdn.test/c.jpg"><meta property="og:title" content="Maison 3 chambres à Mouscron">
+    <script type="application/ld+json">{"@type":"Product","offers":{"price":"289000","priceCurrency":"EUR"}}</script></head><body><h1>Maison</h1></body></html>`);
+  assert.equal(d.image, 'https://cdn.test/c.jpg');
+  assert.equal(d.price, '289000');
+  assert.equal(d.place.zip, '7700');
+  assert.equal(parseDetail('<body><main>Prix : 245.000 €</main></body>').price, '245.000');
+});
