@@ -5,6 +5,5 @@ select set_config('request.jwt.claims',
 set role authenticated;
 insert into public.preferences (user_id) values (auth.uid())
   on conflict (user_id) do update set updated_at = now();
-select 'OK : la base accepte l''enregistrement pour ' || auth.uid()::text as resultat,
-       (select count(*) from public.preferences) as lignes_visibles;
 reset role;
+select 'OK : la base accepte l''enregistrement' as resultat, user_id, updated_at from public.preferences;
