@@ -7,6 +7,7 @@ import { buildPayload, configurePush, sendToSubscriptions } from './notify.js';
 import { generateVAPIDKeys } from 'web-push';
 import { discoverAgencies } from './agencies/discover.js';
 import { readAgency } from './agencies/monitor.js';
+import { sinceDate } from './util.js';
 
 const env = process.env;
 
@@ -26,13 +27,13 @@ function chunk(arr, n) {
   return out;
 }
 
-async function runSources(sourceIds, wantedTypes) {
+async function runSources(sourceIds, wantedTypes, area = {}) {
   const listings = new Map();
   const statuses = [];
   for (const src of SOURCES.filter(s => sourceIds.includes(s.id))) {
     const status = { source: src.id, last_run_at: new Date().toISOString(), ok: false, found: 0, message: null };
     try {
-      const found = await src.fetchListings(wantedTypes);
+      const found = await src.fetchListings(wantedTypes, area);
       for (const l of found) listings.set(l.id, l);
       for (const l of found.slice(0, 2)) report.push(`  ex. ${l.property_type} ${l.postal_code ?? '?'} ${l.city ?? ''} ${l.price ?? '?'}€ ${l.url}`);
       status.ok = found.length > 0;
@@ -145,7 +146,20 @@ async function main() {
   const { data: previous } = await db.from('source_status').select('source, ok, found');
   const everOk = new Set((previous ?? []).filter(s => s.ok || s.found > 0).map(s => s.source));
 
-  const { listings: siteListings, statuses } = await runSources(wantedSources, wantedTypes);
+  // Zone de recherche : les codes postaux de tous les utilisateurs (sinon toute la Belgique).
+  const allHaveCodes = prefs.every(p => p.postal_codes?.length && !p.regions?.length);
+  const area = {
+    postalCodes: allHaveCodes ? [...new Set(prefs.flatMap(p => p.postal_codes))].sort() : [],
+    zones: [...new Map(prefs.flatMap(p => p.zones ?? []).map(z => [`${z.zip}:${z.km}`, z])).values()],
+  };
+  // Si la zone ou les types changent, la recherche ramène d'un coup les annonces de la semaine :
+  // on les affiche dans l'application mais sans notification (sinon avalanche).
+  const scope = JSON.stringify([area.postalCodes, area.zones.map(z => `${z.zip}:${z.km}`).sort(), [...wantedTypes].sort(), [...wantedSources].sort()]);
+  const { data: prevScope } = await db.from('app_settings').select('value').eq('key', 'search_scope').maybeSingle();
+  const scopeChanged = prevScope?.value !== scope;
+  if (scopeChanged) report.push('zone de recherche nouvelle ou modifiée : annonces de la semaine ajoutées sans notification');
+
+  const { listings: siteListings, statuses } = await runSources(wantedSources, wantedTypes, area);
   const agencyRun = await runAgencies(db, prefs);
   const listings = [...new Map([...siteListings, ...agencyRun.listings].map(l => [l.id, l])).values()];
 
@@ -158,7 +172,8 @@ async function main() {
   }
   const fresh = listings.filter(l => !known.has(l.id));
   for (const rows of chunk(fresh, 200)) {
-    const clean = rows.map(({ agency_name, ...row }) => row);
+    const now = new Date().toISOString();
+    const clean = rows.map(({ agency_name, ...row }) => ({ ...row, first_seen_at: row.first_seen_at ?? now }));
     const { error } = await db.from('listings').upsert(clean, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw error;
   }
@@ -167,7 +182,11 @@ async function main() {
 
   // Première lecture réussie d'une source : on enregistre sans notifier (sinon avalanche de notifications).
   // Pareil pour la première lecture d'une agence : ces annonces servent de point de départ.
-  const notifiable = fresh.filter(l => (l.source === 'agence' ? !agencyRun.baseline.has(l.id) : everOk.has(l.source)));
+  // Les annonces portail ne notifient que si elles sont vraiment récentes (moins de 2 jours quand la date est connue).
+  const recent = l => !l.first_seen_at || Date.now() - Date.parse(l.first_seen_at) < 48 * 3600_000;
+  const notifiable = fresh.filter(l => (l.source === 'agence'
+    ? !agencyRun.baseline.has(l.id)
+    : everOk.has(l.source) && !scopeChanged && recent(l)));
 
   const notifiableIds = new Set(notifiable.map(l => l.id));
 
@@ -179,14 +198,37 @@ async function main() {
   }
   configurePush({ ...vapid, subject: env.VAPID_SUBJECT || 'https://github.com/pointech/immo-app' });
 
-  for (const p of prefs) {
-    const mine = fresh.filter(l => !agencyRun.baseline.has(l.id) && matches(l, p));
-    if (!mine.length) continue;
-    const rows = mine.map(l => ({ user_id: p.user_id, listing_id: l.id }));
-    const { error } = await db.from('matches').upsert(rows, { onConflict: 'user_id,listing_id', ignoreDuplicates: true });
+  // On propose toutes les annonces de la semaine écoulée qui correspondent aux critères,
+  // y compris celles déjà en base (critères modifiés depuis). Les annonces d'agences ne comptent
+  // que quand elles viennent d'apparaître (leur date de mise en ligne est inconnue).
+  const freshIds = new Set(fresh.map(l => l.id));
+  const pool = new Map();
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await db.from('listings').select('*')
+      .gte('first_seen_at', sinceDate().toISOString()).neq('source', 'agence')
+      .order('first_seen_at', { ascending: false }).range(from, from + 999);
     if (error) throw error;
+    data.forEach(l => pool.set(l.id, l));
+    if (data.length < 1000) break;
+  }
+  for (const l of fresh) {
+    if (l.source !== 'agence') pool.set(l.id, { ...l, ...(pool.get(l.id) ?? {}) });
+    else if (!agencyRun.baseline.has(l.id)) pool.set(l.id, l);
+  }
+  const firstSeen = new Map([...pool.values()].map(l => [l.id, l.first_seen_at]));
 
-    const toNotify = mine.filter(l => notifiableIds.has(l.id));
+  for (const p of prefs) {
+    const mine = [...pool.values()].filter(l => matches(l, p));
+    if (!mine.length) continue;
+    // Date affichée dans l'application = mise en ligne (ou première vue) de l'annonce.
+    const now = new Date().toISOString();
+    const rows = mine.map(l => ({ user_id: p.user_id, listing_id: l.id, created_at: firstSeen.get(l.id) ?? now }));
+    for (const part of chunk(rows, 500)) {
+      const { error } = await db.from('matches').upsert(part, { onConflict: 'user_id,listing_id', ignoreDuplicates: true });
+      if (error) throw error;
+    }
+
+    const toNotify = mine.filter(l => freshIds.has(l.id) && notifiableIds.has(l.id));
     let sent = 0;
     if (toNotify.length && p.notifications_enabled) {
       const result = await sendToSubscriptions(subs.filter(s => s.user_id === p.user_id), buildPayload(toNotify));
@@ -198,10 +240,11 @@ async function main() {
       }
     }
     console.log(`Utilisateur ${p.user_id.slice(0, 8)}… : ${mine.length} biens correspondants, ${sent} notification(s) envoyée(s).`);
-    report.push(`utilisateur : ${mine.length} biens correspondants, ${sent} notification(s)`);
+    report.push(`utilisateur : ${mine.length} biens correspondants sur 7 jours, ${toNotify.length} nouveaux, ${sent} notification(s)`);
   }
 
   await db.from('source_status').upsert(statuses, { onConflict: 'source' });
+  await db.from('app_settings').upsert({ key: 'search_scope', value: scope });
   await db.rpc('purge_old_listings');
 }
 

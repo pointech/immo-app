@@ -66,3 +66,27 @@ test('2ememain : ventes seulement, code postal retrouvé par la commune', () => 
   assert.equal(out[0].property_type, 'house');
   assert.equal(out[0].image_url, 'https://images.2dehands.com/1.jpg');
 });
+
+test('Semaine écoulée : dates, recherche par codes postaux et pages suivantes', async () => {
+  const { parseDate, sinceDate } = await import('../src/util.js');
+  assert.equal(parseDate('2026-12-15T10:00:00Z'), '2026-12-15T10:00:00.000Z');
+  assert.equal(parseDate('Hier'), null);
+  assert.equal(parseDate('2999-01-01'), null);
+
+  assert.match(immoweb.searchUrl('maison', 2, ['7700', '8500']), /postalCodes=BE-7700,BE-8500&page=2&orderBy=newest/);
+  const recent = new Date(Date.now() - 86400_000).toISOString();
+  const old = new Date(Date.now() - 10 * 86400_000).toISOString();
+  const [l] = immoweb.parse({ results: [{ id: 1, property: { type: 'HOUSE', location: { postalCode: '7700', locality: 'Mouscron' } }, publication: { creationDate: recent } }] });
+  assert.equal(l.first_seen_at, new Date(recent).toISOString());
+  const page = d => Array.from({ length: 30 }, () => ({ first_seen_at: d }));
+  assert.equal(immoweb.needNextPage(page(recent)), true);
+  assert.equal(immoweb.needNextPage(page(old)), false);
+  assert.equal(immoweb.needNextPage(page(recent).slice(0, 5)), false);
+  assert.ok(sinceDate() < new Date());
+
+  const u = new URL(deuxememain.searchUrl({ zip: '7700', km: 10 }, 100));
+  assert.equal(u.searchParams.get('postcode'), '7700');
+  assert.equal(u.searchParams.get('distanceMeters'), '10000');
+  assert.equal(u.searchParams.get('offset'), '100');
+  assert.match(immovlan.searchUrl(['house'], 2), /&page=2$/);
+});
