@@ -61,11 +61,36 @@ function showLogin(message) {
 }
 
 // Sans session valide, la base refuse tout : on renvoie vers la connexion au lieu d'afficher des erreurs.
+let lastSession = null;
+
+function tokenPayload(session) {
+  try { return JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; }
+}
+
+// Décalage (en minutes) entre l'horloge de l'appareil et celle du serveur, mesuré sur le jeton reçu.
+function clockSkewMinutes(session) {
+  const iat = tokenPayload(session).iat;
+  return iat ? Math.round((Date.now() / 1000 - iat) / 60) : 0;
+}
+
+function storageWorks() {
+  try { localStorage.setItem('immo-test', '1'); const ok = localStorage.getItem('immo-test') === '1'; localStorage.removeItem('immo-test'); return ok; }
+  catch { return false; }
+}
+
 async function hasSession() {
-  const { data } = await db.auth.getSession();
+  const { data, error } = await db.auth.getSession();
   if (data.session) return true;
-  await db.auth.signOut({ scope: 'local' }).catch(() => {});
-  showLogin('Votre session a expiré. Reconnectez-vous avec votre e-mail et votre mot de passe.');
+  const skew = lastSession ? clockSkewMinutes(lastSession) : 0;
+  let why = 'Votre session a expiré. Reconnectez-vous avec votre e-mail et votre mot de passe.';
+  if (Math.abs(skew) >= 2) {
+    why = `L'horloge de cet appareil est décalée de ${Math.abs(skew)} minute(s) ${skew > 0 ? 'en avance' : 'en retard'}, ce qui fait expirer la connexion aussitôt. Réglez l'heure automatiquement (Windows : Paramètres > Heure et langue > Régler l'heure automatiquement), puis reconnectez-vous.`;
+  } else if (!storageWorks()) {
+    why = 'Ce navigateur bloque l’enregistrement de la connexion (stockage du site désactivé). Autorisez les cookies et données de site pour pointech.github.io, puis reconnectez-vous.';
+  } else if (lastSession) {
+    why += ` [diagnostic : ${error?.message ?? 'session absente'}, expire ${new Date(lastSession.expires_at * 1000).toLocaleTimeString('fr-BE')}, maintenant ${new Date().toLocaleTimeString('fr-BE')}]`;
+  }
+  showLogin(why);
   return false;
 }
 
@@ -107,6 +132,7 @@ $('#logout-btn').addEventListener('click', () => db.auth.signOut());
 
 let authReady = false;
 db.auth.onAuthStateChange((_event, session) => {
+  if (session) lastSession = session;
   const next = session?.user ?? null;
   if (authReady && next?.id === user?.id) return;
   authReady = true;
