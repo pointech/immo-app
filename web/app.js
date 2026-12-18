@@ -117,8 +117,10 @@ function chips(container, options, name, selected) {
 }
 
 async function loadCriteria() {
-  const { data: p, error } = await db.from('preferences').select('*').eq('user_id', user.id).single();
-  if (error) return say(`Impossible de charger vos critères : ${error.message}`, 'error');
+  const { data, error } = await db.from('preferences').select('*').eq('user_id', user.id).maybeSingle();
+  if (error) say(`Impossible de charger vos critères : ${error.message}`, 'error');
+  // Les listes s'affichent toujours, même si la base ne répond pas.
+  const p = { regions: [], postal_codes: [], property_types: [], price_min: null, price_max: null, sources: Object.keys(SOURCES), ...(data ?? {}) };
   chips($('#regions'), REGIONS, 'regions', p.regions);
   chips($('#types'), TYPES, 'property_types', p.property_types);
   chips($('#sources'), SOURCES, 'sources', p.sources);
