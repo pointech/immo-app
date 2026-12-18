@@ -139,7 +139,8 @@ $('#criteria-form').addEventListener('submit', async e => {
   const num = v => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10)));
   const sources = f.getAll('sources');
   if (!sources.length) return say('Gardez au moins un site coché.', 'error');
-  const { error } = await db.from('preferences').update({
+  const { error } = await db.from('preferences').upsert({
+    user_id: user.id,
     regions: f.getAll('regions'),
     postal_codes: postal,
     property_types: f.getAll('property_types'),
@@ -147,7 +148,7 @@ $('#criteria-form').addEventListener('submit', async e => {
     price_max: num(f.get('price_max')),
     sources,
     updated_at: new Date().toISOString(),
-  }).eq('user_id', user.id);
+  }, { onConflict: 'user_id' });
   say(error ? `Enregistrement impossible : ${error.message}` : 'Critères enregistrés. Ils seront utilisés à la prochaine recherche (toutes les heures).', error ? 'error' : 'info');
 });
 
