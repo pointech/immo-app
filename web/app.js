@@ -46,6 +46,19 @@ if (!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY) {
   throw new Error('config manquante');
 }
 
+// Horloge de l'appareil décalée ? On se cale sur l'heure du serveur, sinon la connexion
+// expire aussitôt (le jeton paraît périmé et chaque demande part sans identité).
+let clockOffsetMs = 0;
+try {
+  const r = await fetch(`manifest.webmanifest?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+  const server = Date.parse(r.headers.get('date'));
+  if (server && Math.abs(Date.now() - server) > 60_000) {
+    clockOffsetMs = Date.now() - server;
+    const deviceNow = Date.now.bind(Date);
+    Date.now = () => deviceNow() - clockOffsetMs;
+  }
+} catch { /* hors ligne : on garde l'heure de l'appareil */ }
+
 // On garde seulement https://xxxx.supabase.co, même si l'adresse copiée contient /rest/v1/.
 const db = createClient(new URL(config.SUPABASE_URL.trim()).origin, config.SUPABASE_ANON_KEY.trim());
 let user = null;
