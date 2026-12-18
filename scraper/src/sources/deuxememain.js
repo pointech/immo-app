@@ -1,22 +1,11 @@
 import { politeFetch } from '../http.js';
 import { normalizePropertyType } from '../types.js';
 import { postalCodeFromCity } from '../regions.js';
-import { makeListing, absoluteUrl, sinceDate } from '../util.js';
-import { pause } from '../http.js';
+import { makeListing, absoluteUrl } from '../util.js';
 
 // Catégorie "Immobilier" de 2ememain (annonces de particuliers surtout).
 export const SEARCH_URL = 'https://www.2ememain.be/lrp/api/search?l1CategoryId=1032&limit=100&offset=0&sortBy=SORT_INDEX&sortOrder=DECREASING&viewOptions=list-view';
 
-// Recherche autour d'une zone (code postal + rayon), page par page.
-export function searchUrl({ zip, km } = {}, offset = 0) {
-  const u = new URL(SEARCH_URL);
-  u.searchParams.set('offset', String(offset));
-  if (zip) {
-    u.searchParams.set('postcode', String(zip));
-    u.searchParams.set('distanceMeters', String(Math.max(3, Number(km) || 0) * 1000));
-  }
-  return u.toString();
-}
 
 const RENTAL = /louer|location|te huur|huren|\bkot\b|colocation|vakantie|vacances/i;
 
@@ -44,24 +33,26 @@ export function parse(json) {
   }).filter(Boolean);
 }
 
+// Page de résultats normale (l'API interne /lrp/api/search est interdite par robots.txt) :
+// les annonces sont dans les données JSON intégrées à la page.
+export const PAGE_URL = 'https://www.2ememain.be/l/immo/';
+export function parsePage(html) {
+  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/) || html.match(/window\.__[A-Z_]+__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/);
+  if (!m) return [];
+  let data; try { data = JSON.parse(m[1]); } catch { return []; }
+  const stack = [data];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) { if (v.length && v[0]?.itemId && v[0]?.vipUrl) return parse({ listings: v }); v.forEach(x => stack.push(x)); }
+    else if (v && typeof v === 'object') Object.values(v).forEach(x => stack.push(x));
+  }
+  return [];
+}
+
 export default {
   id: '2ememain',
   label: '2ememain (particuliers)',
-  async fetchListings(_types, { zones = [] } = {}) {
-    if (!zones.length) return parse(await politeFetch(SEARCH_URL, { json: true }));
-    const since = sinceDate().getTime();
-    const all = [];
-    for (const zone of zones.slice(0, 6)) {
-      for (let offset = 0; offset < 400; offset += 100) {
-        const json = await politeFetch(searchUrl(zone, offset), { json: true });
-        const raw = Array.isArray(json?.listings) ? json.listings.length : 0;
-        const items = parse(json);
-        all.push(...items);
-        await pause(2000);
-        const dated = items.filter(l => l.first_seen_at);
-        if (raw < 100 || (dated.length && dated.every(l => Date.parse(l.first_seen_at) < since))) break;
-      }
-    }
-    return all;
+  async fetchListings() {
+    return parsePage(await politeFetch(PAGE_URL));
   },
 };
