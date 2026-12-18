@@ -199,22 +199,19 @@ async function main() {
   configurePush({ ...vapid, subject: env.VAPID_SUBJECT || 'https://github.com/pointech/immo-app' });
 
   // On propose toutes les annonces de la semaine écoulée qui correspondent aux critères,
-  // y compris celles déjà en base (critères modifiés depuis). Les annonces d'agences ne comptent
-  // que quand elles viennent d'apparaître (leur date de mise en ligne est inconnue).
+  // y compris celles déjà en base (critères modifiés depuis). Pour les agences, la première lecture
+  // apparaît aussi dans l'application (sans notification).
   const freshIds = new Set(fresh.map(l => l.id));
   const pool = new Map();
   for (let from = 0; from < 20000; from += 1000) {
     const { data, error } = await db.from('listings').select('*')
-      .gte('first_seen_at', sinceDate().toISOString()).neq('source', 'agence')
+      .gte('first_seen_at', sinceDate().toISOString())
       .order('first_seen_at', { ascending: false }).range(from, from + 999);
     if (error) throw error;
     data.forEach(l => pool.set(l.id, l));
     if (data.length < 1000) break;
   }
-  for (const l of fresh) {
-    if (l.source !== 'agence') pool.set(l.id, { ...l, ...(pool.get(l.id) ?? {}) });
-    else if (!agencyRun.baseline.has(l.id)) pool.set(l.id, l);
-  }
+  for (const l of fresh) pool.set(l.id, { ...l, ...(pool.get(l.id) ?? {}) });
   const firstSeen = new Map([...pool.values()].map(l => [l.id, l.first_seen_at]));
 
   for (const p of prefs) {

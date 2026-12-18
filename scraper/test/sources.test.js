@@ -73,14 +73,13 @@ test('Semaine écoulée : dates, recherche par codes postaux et pages suivantes'
   assert.equal(parseDate('Hier'), null);
   assert.equal(parseDate('2999-01-01'), null);
 
-  assert.match(immoweb.searchUrl('maison', 2, ['7700', '8500']), /postalCodes=BE-7700,BE-8500&page=2&orderBy=newest/);
+  assert.match(immoweb.searchUrl('maison', 2, ['7700', '8500']), /postalCodes=BE-7700,BE-8500&page=2$/);
   const recent = new Date(Date.now() - 86400_000).toISOString();
   const old = new Date(Date.now() - 10 * 86400_000).toISOString();
   const [l] = immoweb.parse({ results: [{ id: 1, property: { type: 'HOUSE', location: { postalCode: '7700', locality: 'Mouscron' } }, publication: { creationDate: recent } }] });
   assert.equal(l.first_seen_at, new Date(recent).toISOString());
   const page = d => Array.from({ length: 30 }, () => ({ first_seen_at: d }));
   assert.equal(immoweb.needNextPage(page(recent)), true);
-  assert.equal(immoweb.needNextPage(page(old)), false);
   assert.equal(immoweb.needNextPage(page(recent).slice(0, 5)), false);
   assert.ok(sinceDate() < new Date());
 

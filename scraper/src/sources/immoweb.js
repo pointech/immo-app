@@ -1,7 +1,9 @@
 import { politeFetch, pause } from '../http.js';
 import { normalizePropertyType, PROPERTY_TYPES } from '../types.js';
-import { makeListing, slugify, sinceDate } from '../util.js';
+import { makeListing, slugify } from '../util.js';
 
+// Le robots.txt d'Immoweb interdit les adresses contenant "orderBy" : on n'impose donc pas de tri,
+// et on lit plusieurs pages d'une petite zone (codes postaux) pour couvrir la semaine.
 // Catégories de recherche Immoweb pour chaque type de bien de l'application.
 const CATEGORIES = {
   house: ['maison'],
@@ -12,13 +14,13 @@ const CATEGORIES = {
   garage: ['garage'],
   other: [],
 };
-const MAX_PAGES = 5;          // 30 annonces par page
+const MAX_PAGES = 8;          // 30 annonces par page
 const MAX_REQUESTS = 30;      // par recherche horaire, pour rester discret
 const CODES_PER_SEARCH = 40;
 
 export function searchUrl(category, page = 1, postalCodes = []) {
   const codes = postalCodes.length ? `&postalCodes=${postalCodes.map(c => 'BE-' + c).join(',')}` : '';
-  return `https://www.immoweb.be/fr/search-results/${category}/a-vendre?countries=BE${codes}&page=${page}&orderBy=newest`;
+  return `https://www.immoweb.be/fr/search-results/${category}/a-vendre?countries=BE${codes}&page=${page}`;
 }
 
 export function parse(json) {
@@ -47,12 +49,9 @@ export function parse(json) {
   }).filter(Boolean);
 }
 
-// Faut-il lire la page suivante ? Oui tant que la page est pleine et pas plus vieille qu'une semaine.
-export function needNextPage(items, since = sinceDate()) {
-  if (items.length < 20) return false;
-  const dated = items.filter(l => l.first_seen_at);
-  if (!dated.length) return true;
-  return dated.some(l => Date.parse(l.first_seen_at) >= since.getTime());
+// Faut-il lire la page suivante ? Oui tant que la page est pleine (pas de tri par date possible).
+export function needNextPage(items) {
+  return items.length >= 20;
 }
 
 export default {
