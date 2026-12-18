@@ -76,6 +76,17 @@
           </div>
         </fieldset>
         <fieldset class="card">
+          <legend>Agences immobilières</legend>
+          <p class="hint" id="agencies-hint">Les agences autour de vos zones apparaissent ici (trouvées sur OpenStreetMap). Cochez celles à surveiller.</p>
+          <ul id="agency-list" class="agency-list"></ul>
+          <details class="add-agency">
+            <summary>Ajouter une agence qui manque</summary>
+            <label>Nom de l'agence<input type="text" id="agency-name" placeholder="ex. Immo Dupont"></label>
+            <label>Adresse du site<input type="url" id="agency-url" placeholder="ex. https://www.immo-dupont.be" inputmode="url"></label>
+            <button type="button" id="agency-add-btn" class="secondary">Ajouter et surveiller</button>
+          </details>
+        </fieldset>
+        <fieldset class="card">
           <legend>Sites surveillés</legend>
           <div id="sources" class="chips"></div>
         </fieldset>

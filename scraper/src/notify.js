@@ -14,7 +14,8 @@ export function describe(listing) {
 export function buildPayload(listings) {
   if (listings.length === 1) {
     const l = listings[0];
-    return { title: 'Nouveau bien trouvé', body: `${describe(l)} (${l.source})`, url: l.url, tag: l.id, image: l.image_url };
+    const from = l.agency_name ?? l.source;
+    return { title: l.agency_name ? `Nouveau chez ${l.agency_name}` : 'Nouveau bien trouvé', body: `${describe(l)} (${from})`, url: l.url, tag: l.id, image: l.image_url };
   }
   const lines = listings.slice(0, 3).map(describe);
   if (listings.length > 3) lines.push(`… et ${listings.length - 3} autres`);

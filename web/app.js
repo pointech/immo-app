@@ -1,6 +1,6 @@
 import config from './config.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { findCommune, postalCodesAround } from './zones.js';
+import { findCommune, postalCodesAround, distanceKm } from './zones.js';
 
 const REGIONS = {
   'bruxelles': 'Bruxelles', 'brabant-wallon': 'Brabant wallon', 'brabant-flamand': 'Brabant flamand',
@@ -106,7 +106,7 @@ async function loadNews() {
       <div class="info">
         <strong>${l.price ? euro.format(l.price) : 'Prix non communiqué'}</strong>
         <span>${esc(TYPES[l.property_type] ?? 'Bien')}${l.city ? ' · ' + esc(l.postal_code ?? '') + ' ' + esc(l.city) : ''}</span>
-        <small>${esc(SOURCES[l.source] ?? l.source)} · trouvé le ${when.format(new Date(created_at))}</small>
+        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · trouvé le ${when.format(new Date(created_at))}</small>
       </div>
     </a></li>`).join('');
 }
@@ -139,7 +139,7 @@ function renderZones() {
 }
 $('#zone-list').addEventListener('click', e => {
   const i = e.target.dataset.remove;
-  if (i !== undefined) { zones.splice(Number(i), 1); renderZones(); }
+  if (i !== undefined) { zones.splice(Number(i), 1); renderZones(); renderAgencies(); }
 });
 $('#zone-add-btn').addEventListener('click', async () => {
   const rows = await loadCommunes();
@@ -148,7 +148,70 @@ $('#zone-add-btn').addEventListener('click', async () => {
   zones.push({ name: `${c[1]} (${c[0]})`, zip: c[0], lat: c[2], lng: c[3], km: Number($('#zone-km').value) });
   $('#zone-city').value = '';
   renderZones();
+  renderAgencies();
   say('Zone ajoutée. Pensez à enregistrer.');
+});
+
+// ---------- Agences ----------
+let agencyChoice = new Set();
+let agencyRows = [];
+
+function nearestZoneKm(a) {
+  if (a.lat == null || a.lng == null) return null;
+  const d = zones.map(z => ({ d: distanceKm(z.lat, z.lng, a.lat, a.lng), max: Math.max(z.km || 0, 3) }));
+  const inside = d.filter(x => x.d <= x.max).map(x => x.d);
+  return inside.length ? Math.min(...inside) : null;
+}
+
+function renderAgencies() {
+  const shown = agencyRows
+    .map(a => ({ ...a, dist: nearestZoneKm(a) }))
+    .filter(a => a.dist != null || agencyChoice.has(a.id) || (a.origin === 'manual' && a.added_by === user.id))
+    .sort((x, y) => (agencyChoice.has(y.id) - agencyChoice.has(x.id)) || ((x.dist ?? 0) - (y.dist ?? 0)));
+  $('#agencies-hint').textContent = !zones.length
+    ? 'Ajoutez une zone ci-dessus (ex. Mouscron + 10 km) : les agences autour apparaîtront ici après la prochaine recherche horaire.'
+    : shown.length ? `${shown.length} agence(s) autour de vos zones. Cochez celles à surveiller.`
+    : 'Aucune agence pour l’instant : la liste se remplit à la prochaine recherche horaire (au plus tard dans une heure).';
+  $('#agency-list').innerHTML = shown.map(a => {
+    const status = a.last_run_at ? (a.ok ? `✅ ${esc(a.message ?? '')}` : `⚠️ ${esc(a.message ?? 'problème')}`) : '';
+    return `<li><label><input type="checkbox" name="agencies" value="${esc(a.id)}" ${agencyChoice.has(a.id) ? 'checked' : ''}>
+      <span><b>${esc(a.name)}</b>
+      <small>${a.address ? esc(a.address) + ' · ' : ''}${a.dist != null ? a.dist.toFixed(1).replace('.', ',') + ' km' : 'ajoutée à la main'}</small>
+      <small><a href="${esc(a.website)}" target="_blank" rel="noopener">${esc(new URL(a.website).hostname)}</a>${status ? ' · ' + status : ''}</small></span></label></li>`;
+  }).join('');
+}
+
+async function loadAgencies() {
+  const { data, error } = await db.from('agencies').select('*');
+  if (error) {
+    agencyRows = [];
+    $('#agencies-hint').textContent = 'Les agences ne sont pas encore activées dans la base (texte agencies.sql à exécuter dans Supabase).';
+    $('#agency-list').innerHTML = '';
+    return;
+  }
+  agencyRows = data;
+  renderAgencies();
+}
+
+$('#agency-list').addEventListener('change', e => {
+  if (e.target.name !== 'agencies') return;
+  if (e.target.checked) agencyChoice.add(e.target.value); else agencyChoice.delete(e.target.value);
+});
+
+$('#agency-add-btn').addEventListener('click', async () => {
+  const name = $('#agency-name').value.trim();
+  let url = $('#agency-url').value.trim();
+  if (!name || !url) return say('Indiquez le nom et l’adresse du site de l’agence.', 'error');
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  let website;
+  try { website = new URL(url).toString(); } catch { return say('Adresse du site invalide.', 'error'); }
+  const row = { id: `manual:${website}`, name, website, origin: 'manual', added_by: user.id };
+  const { error } = await db.from('agencies').insert(row);
+  if (error && error.code !== '23505') return say(`Ajout impossible : ${error.message}`, 'error');
+  agencyChoice.add(row.id);
+  $('#agency-name').value = ''; $('#agency-url').value = '';
+  await loadAgencies();
+  say('Agence ajoutée et cochée. Pensez à enregistrer.');
 });
 
 async function loadCriteria() {
@@ -160,6 +223,8 @@ async function loadCriteria() {
   zones = Array.isArray(p.zones) ? [...p.zones] : [];
   renderZones();
   const fromZones = zoneCodes();
+  agencyChoice = new Set(p.agencies ?? []);
+  loadAgencies();
   chips($('#regions'), REGIONS, 'regions', p.regions);
   chips($('#types'), TYPES, 'property_types', p.property_types);
   chips($('#sources'), SOURCES, 'sources', p.sources);
@@ -178,17 +243,25 @@ $('#criteria-form').addEventListener('submit', async e => {
   const num = v => (v === '' || v == null ? null : Math.max(0, parseInt(v, 10)));
   const sources = f.getAll('sources');
   if (!sources.length) return say('Gardez au moins un site coché.', 'error');
-  const { error } = await db.from('preferences').upsert({
+  const row = {
     user_id: user.id,
     regions: f.getAll('regions'),
     postal_codes: [...new Set([...postal, ...zoneCodes()])].sort(),
     zones,
+    agencies: [...agencyChoice],
     property_types: f.getAll('property_types'),
     price_min: num(f.get('price_min')),
     price_max: num(f.get('price_max')),
     sources,
     updated_at: new Date().toISOString(),
-  }, { onConflict: 'user_id' });
+  };
+  let { error } = await db.from('preferences').upsert(row, { onConflict: 'user_id' });
+  if (error && /agencies/.test(error.message)) {
+    // Base pas encore mise à jour pour les agences : on enregistre le reste.
+    delete row.agencies;
+    ({ error } = await db.from('preferences').upsert(row, { onConflict: 'user_id' }));
+  }
+
   say(error ? `Enregistrement impossible : ${error.message}` : 'Critères enregistrés. Ils seront utilisés à la prochaine recherche (toutes les heures).', error ? 'error' : 'info');
 });
 
