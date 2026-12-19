@@ -203,7 +203,21 @@ async function loadNews() {
   const items = mergeDuplicates(data.filter(m => m.listing), sourceName);
   $('#news-empty').hidden = items.length > 0;
   $('#news-count').textContent = items.length ? `${items.length} biens, les plus récents d'abord` : '';
-  $('#news-list').innerHTML = items.map(({ listing: l, seen, others }) => `
+  // Sections : arrivés aujourd'hui, puis cette semaine, puis plus anciens (pour voir le flux d'arrivage).
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 6);
+  const sections = [
+    ['Biens du jour', items.filter(i => new Date(i.seen) >= today)],
+    ['Biens de la semaine', items.filter(i => new Date(i.seen) < today && new Date(i.seen) >= weekAgo)],
+    ['Plus anciens', items.filter(i => new Date(i.seen) < weekAgo)],
+  ];
+  $('#news-list').innerHTML = sections.map(([name, list]) => (list.length || name === 'Biens du jour'
+    ? `<li class="section"><h3>${name} <span>${list.length}</span></h3>${list.length ? '' : '<p class="muted">Rien de nouveau aujourd\'hui pour l\'instant.</p>'}</li>` + card(list)
+    : '')).join('');
+}
+
+function card(list) {
+  return list.map(({ listing: l, seen, others }) => `
     <li><a href="${esc(l.url)}" target="_blank" rel="noopener">
       ${l.image_url ? `<img src="${esc(l.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="noimg">🏠</div>'}
       <div class="info">
