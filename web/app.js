@@ -1,6 +1,7 @@
 import config from './config.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { findCommune, postalCodesAround, distanceKm } from './zones.js';
+import { mergeDuplicates } from './dedupe.js';
 
 const REGIONS = {
   'bruxelles': 'Bruxelles', 'brabant-wallon': 'Brabant wallon', 'brabant-flamand': 'Brabant flamand',
@@ -190,21 +191,26 @@ function detail(l) {
   const t = String(l.title ?? '').replace(/^[^:]{1,60} : /, '').trim();
   return t && t.toLowerCase() !== String(l.title ?? '').split(' : ')[0].toLowerCase() ? t.slice(0, 140) : '';
 }
+function sourceName(l) {
+  return l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source);
+}
+
 async function loadNews() {
   const { data, error } = await db.from('matches')
     .select('created_at, listing:listings(*)')
-    .order('created_at', { ascending: false }).limit(100);
+    .order('created_at', { ascending: false }).limit(1000);
   if (error) return say(`Impossible de charger les biens : ${error.message}`, 'error');
-  const items = data.filter(m => m.listing);
+  const items = mergeDuplicates(data.filter(m => m.listing), sourceName);
   $('#news-empty').hidden = items.length > 0;
-  $('#news-list').innerHTML = items.map(({ listing: l, created_at }) => `
+  $('#news-count').textContent = items.length ? `${items.length} biens, les plus récents d'abord` : '';
+  $('#news-list').innerHTML = items.map(({ listing: l, seen, others }) => `
     <li><a href="${esc(l.url)}" target="_blank" rel="noopener">
       ${l.image_url ? `<img src="${esc(l.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="noimg">🏠</div>'}
       <div class="info">
         <strong>${l.price ? euro.format(l.price) : 'Prix non communiqué'}</strong>
         <span>${esc(TYPES[l.property_type] ?? 'Bien')} · 📍 ${l.city || l.postal_code ? esc([l.postal_code, l.city].filter(Boolean).join(' ')) : 'commune non indiquée'}</span>
         ${detail(l) ? `<span class="detail">${esc(detail(l))}</span>` : ''}
-        <small>${esc(l.source === 'agence' ? (l.title ?? 'Agence').split(' : ')[0] : (SOURCES[l.source] ?? l.source))} · vu le ${when.format(new Date(created_at))}</small>
+        <small>👁 Vu le ${when.format(new Date(seen))} · ${esc(sourceName(l))}${others.length ? ` (aussi sur ${esc([...new Set(others.map(o => o.name))].join(', '))})` : ''}</small>
       </div>
     </a></li>`).join('');
 }

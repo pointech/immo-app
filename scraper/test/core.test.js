@@ -83,3 +83,17 @@ test('message de notification', () => {
   assert.equal(many.title, '5 nouveaux biens trouvés');
   assert.match(many.body, /et 2 autres/);
 });
+
+test('App : doublons fusionnés (même code postal, même prix), plus récents d’abord', async () => {
+  const { mergeDuplicates } = await import('../../web/dedupe.js');
+  const r = (id, source, pc, price, type, t, img = null) => ({ created_at: t, listing: { id, source, url: 'u' + id, postal_code: pc, price, property_type: type, image_url: img } });
+  const out = mergeDuplicates([
+    r(1, 'immoweb', '7700', 250000, 'house', '2026-12-18T18:00:00Z'),
+    r(2, 'agence', '7700', 250000, 'other', '2026-12-18T17:00:00Z', 'img'),
+    r(3, 'immoweb', '7700', 250000, 'apartment', '2026-12-18T19:00:00Z'),
+    r(4, 'notaire', '7711', null, 'house', '2026-12-17T10:00:00Z'),
+  ]);
+  assert.deepEqual(out.map(o => o.listing.id), [3, 2, 4]);
+  assert.equal(out[1].seen, '2026-12-18T17:00:00Z');
+  assert.deepEqual(out[1].others.map(o => o.name), ['immoweb']);
+});
