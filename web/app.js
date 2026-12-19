@@ -80,6 +80,14 @@ let user = null;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// L'app est ouverte : on retire la pastille rouge de l'icône.
+function clearBadge() {
+  navigator.clearAppBadge?.().catch(() => {});
+  caches?.delete('immo-badge').catch(() => {});
+}
+clearBadge();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); });
+
 // ---------- Navigation ----------
 function showLogin(message) {
   user = null;

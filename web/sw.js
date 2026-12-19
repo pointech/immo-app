@@ -1,5 +1,5 @@
 // Service worker : reçoit les notifications même quand l'application est fermée.
-const CACHE = 'immo-alertes-v12';
+const CACHE = 'immo-alertes-v13';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'zones.js', 'dedupe.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -23,17 +23,33 @@ self.addEventListener('fetch', e => {
   );
 });
 
+// Pastille rouge sur l'icône : nombre de nouveaux biens depuis la dernière ouverture de l'app.
+const BADGE_KEY = 'badge-count';
+async function addToBadge(n) {
+  const c = await caches.open('immo-badge');
+  const old = await c.match(BADGE_KEY);
+  const total = (old ? Number(await old.text()) || 0 : 0) + n;
+  await c.put(BADGE_KEY, new Response(String(total)));
+  if (self.navigator.setAppBadge) await self.navigator.setAppBadge(total).catch(() => {});
+}
+
 self.addEventListener('push', e => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { data = { body: e.data?.text() }; }
-  e.waitUntil(self.registration.showNotification(data.title || 'Immo Alertes', {
-    body: data.body || 'De nouveaux biens correspondent à vos critères.',
-    icon: 'icons/icon-192.png',
-    badge: 'icons/icon-192.png',
-    image: data.image,
-    tag: data.tag,
-    data: { url: data.url || './' },
-  }));
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(data.title || 'Immo Alertes', {
+      body: data.body || 'De nouveaux biens correspondent à vos critères.',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      image: data.image,
+      tag: data.tag,
+      renotify: Boolean(data.tag),   // son et vibration même si une notification du même type est déjà affichée
+      silent: false,
+      vibrate: [200, 100, 200],
+      data: { url: data.url || './' },
+    }),
+    addToBadge(Number(data.count) || 1),
+  ]));
 });
 
 self.addEventListener('notificationclick', e => {
