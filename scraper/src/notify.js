@@ -15,11 +15,11 @@ export function buildPayload(listings) {
   if (listings.length === 1) {
     const l = listings[0];
     const from = l.agency_name ?? l.source;
-    return { title: l.agency_name ? `Nouveau chez ${l.agency_name}` : 'Nouveau bien trouvé', body: `${describe(l)} (${from})`, url: l.url, tag: l.id, image: l.image_url };
+    return { title: l.agency_name ? `Nouveau chez ${l.agency_name}` : 'Nouveau bien trouvé', body: `${describe(l)} (${from})`, url: l.url, tag: l.id, image: l.image_url, count: 1 };
   }
   const lines = listings.slice(0, 3).map(describe);
   if (listings.length > 3) lines.push(`… et ${listings.length - 3} autres`);
-  return { title: `${listings.length} nouveaux biens trouvés`, body: lines.join('\n'), url: './', tag: 'nouveautes' };
+  return { title: `${listings.length} nouveaux biens trouvés`, body: lines.join('\n'), url: './', tag: 'nouveautes', count: listings.length };
 }
 
 export function configurePush({ publicKey, privateKey, subject }) {
