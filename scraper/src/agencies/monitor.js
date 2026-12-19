@@ -25,6 +25,57 @@ function cleanUrl(href, base) {
   } catch { return null; }
 }
 
+// Photo d'une fiche : images "paresseuses" (data-src, srcset…), <picture> ou image de fond.
+export function cardImage($, scope) {
+  const firstOf = v => String(v ?? '').split(',')[0].trim().split(/\s+/)[0];
+  const ok = v => v && !/^data:|\.svg(\?|$)|placeholder|blank|spacer|lazy\.|loader/i.test(v);
+  for (const el of scope.find('img, source').toArray()) {
+    const e = $(el);
+    for (const attr of ['data-src', 'data-lazy-src', 'data-original', 'data-lazy', 'data-srcset', 'srcset', 'src']) {
+      const v = attr.includes('srcset') ? firstOf(e.attr(attr)) : e.attr(attr);
+      if (ok(v)) return v;
+    }
+  }
+  for (const el of scope.find('[style*="url("]').addBack('[style*="url("]').toArray()) {
+    const m = ($(el).attr('style') || '').match(/url\((['"]?)([^'")]+)\1\)/);
+    if (m && ok(m[2])) return m[2];
+  }
+  for (const el of scope.find('[data-bg], [data-background], [data-background-image]').toArray()) {
+    const v = $(el).attr('data-bg') || $(el).attr('data-background') || $(el).attr('data-background-image');
+    if (ok(v)) return v;
+  }
+  return null;
+}
+
+// Complète une annonce depuis sa fiche détaillée : photo (og:image), prix, commune.
+export function parseDetail(html) {
+  const $ = cheerio.load(html);
+  const meta = k => $(`meta[property="${k}"], meta[name="${k}"]`).attr('content')?.trim() || null;
+  let price = meta('product:price:amount') || meta('og:price:amount');
+  let image = meta('og:image') || meta('twitter:image');
+  $('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const stack = [JSON.parse($(el).text())];
+      while (stack.length) {
+        const v = stack.pop();
+        if (Array.isArray(v)) { stack.push(...v); continue; }
+        if (!v || typeof v !== 'object') continue;
+        if (!price && v.offers?.price) price = String(v.offers.price);
+        if (!price && v.price && /^\d/.test(String(v.price))) price = String(v.price);
+        if (!image && v.image) image = typeof v.image === 'string' ? v.image : (v.image.url || v.image[0]?.url || v.image[0]);
+        stack.push(...Object.values(v).filter(x => x && typeof x === 'object'));
+      }
+    } catch { /* JSON illisible : ignoré */ }
+  });
+  if (!price) {
+    const text = $('main, article, body').first().text().replace(/\s+/g, ' ');
+    const m = text.match(/(?:prix|prijs|price)[^€\d]{0,30}(?:€\s*)?(\d{1,3}(?:[ .\u00a0]\d{3})+)/i);
+    if (m) price = m[1];
+  }
+  const title = meta('og:title') || $('h1').first().text().replace(/\s+/g, ' ').trim() || null;
+  return { image, price, title, place: findCommuneIn(title, meta('og:description'), $('h1').first().text()) };
+}
+
 // Trouve la page "à vendre" à partir de la page d'accueil de l'agence.
 export function findListingsPage(html, baseUrl) {
   const $ = cheerio.load(html);
@@ -78,8 +129,7 @@ export function extractListingLinks(html, pageUrl, agency) {
     const title = (scope.find('h1, h2, h3, h4').first().text() || $(a).attr('title') || $(a).text()).replace(/\s+/g, ' ').trim();
     // Situation : code postal + commune dans le texte, sinon un nom de commune dans l'adresse ou le titre.
     const place = postal ? null : findCommuneIn(decodeURIComponent(path).replace(/[-_/]/g, ' '), title, text);
-    const img = scope.find('img').first();
-    const imgUrl = img.attr('data-src') || img.attr('src');
+    const imgUrl = cardImage($, scope);
 
     const listing = makeListing({
       source: 'agence',

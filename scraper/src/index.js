@@ -6,7 +6,10 @@ import { BlockedError } from './http.js';
 import { buildPayload, configurePush, sendToSubscriptions } from './notify.js';
 import { generateVAPIDKeys } from 'web-push';
 import { discoverAgencies } from './agencies/discover.js';
-import { readAgency } from './agencies/monitor.js';
+import { readAgency, parseDetail } from './agencies/monitor.js';
+import { politeFetch, pause } from './http.js';
+import { parsePrice, absoluteUrl } from './util.js';
+import { provinceFromPostalCode } from './regions.js';
 import { sinceDate } from './util.js';
 
 const env = process.env;
@@ -124,6 +127,25 @@ async function runAgencies(db, prefs) {
   return { listings, baseline };
 }
 
+// Agences et notaires : si la liste ne montre ni photo ni prix, on lit la fiche du bien (quelques-unes par heure).
+const DETAIL_PER_RUN = 40;
+async function enrichFromDetail(freshOnes, knownOnes) {
+  const need = l => (l.source === 'agence' || l.source === 'notaire') && (!l.image_url || l.price == null);
+  const todo = [...freshOnes.filter(need), ...knownOnes.filter(need)].slice(0, DETAIL_PER_RUN);
+  let done = 0;
+  for (const l of todo) {
+    try {
+      const d = parseDetail(await politeFetch(l.url));
+      l.image_url = l.image_url ?? absoluteUrl(d.image, l.url);
+      l.price = l.price ?? parsePrice(d.price);
+      if (!l.postal_code && d.place) Object.assign(l, { postal_code: d.place.zip, city: d.place.city, province: provinceFromPostalCode(d.place.zip) });
+      done++;
+    } catch (e) { /* fiche illisible ou interdite : on garde ce qu'on a */ }
+    await pause(1000);
+  }
+  if (todo.length) report.push(`fiches détaillées lues : ${done}/${todo.length} (photo, prix)`);
+}
+
 async function main() {
   if (DRY_RUN) {
     console.log('Mode test (pas de base de données) : on lit seulement les sites.');
@@ -171,6 +193,18 @@ async function main() {
     if (error) throw error;
     data.forEach(r => known.add(r.id));
   }
+  // Ce qu'on sait déjà de chaque annonce connue (photo, prix… complétés lors d'une recherche précédente).
+  const stored = new Map();
+  for (const ids of chunk(listings.filter(l => known.has(l.id)).map(l => l.id), 200)) {
+    const { data, error } = await db.from('listings').select('id, image_url, price, postal_code, city, province, title').in('id', ids);
+    if (error) throw error;
+    data.forEach(r => stored.set(r.id, r));
+  }
+  for (const l of listings) {
+    const old = stored.get(l.id);
+    if (old) for (const k of ['image_url', 'price', 'postal_code', 'city', 'province']) l[k] = l[k] ?? old[k];
+  }
+  await enrichFromDetail(listings.filter(l => !known.has(l.id)), listings.filter(l => known.has(l.id)));
   const fresh = listings.filter(l => !known.has(l.id));
   for (const rows of chunk(fresh, 200)) {
     const now = new Date().toISOString();
