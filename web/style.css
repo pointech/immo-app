@@ -53,3 +53,7 @@ select { display: block; width: 100%; margin-top: 4px; padding: 11px 8px; font-s
 .add-agency { margin-top: 10px; }
 .add-agency summary { cursor: pointer; color: var(--brand-dark); font-weight: 600; padding: 6px 0; }
 input[type=url] { display: block; width: 100%; margin-top: 4px; padding: 11px 12px; font-size: 1rem; border: 1px solid #cdd5d8; border-radius: 10px; background: #fff; }
+.listings li.section { background: none; border: 0; box-shadow: none; display: block; padding: 0; margin: 18px 0 6px; }
+.listings li.section h3 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+.listings li.section h3 span { background: var(--brand); color: #fff; border-radius: 999px; padding: 1px 9px; font-size: .8rem; }
+.listings li.section p { margin: 4px 0 0; }
