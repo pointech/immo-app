@@ -92,3 +92,12 @@ test('Agence : photo "paresseuse" et fiche détaillée (photo, prix)', async () 
   assert.equal(d.place.zip, '7700');
   assert.equal(parseDetail('<body><main>Prix : 245.000 €</main></body>').price, '245.000');
 });
+
+test('Agence : un bien hors de vos zones est ignoré, même chez une agence cochée', () => {
+  const prefs = { agencies: ['osm:1'], regions: [], postal_codes: ['7700', '8930'], property_types: ['house', 'apartment'] };
+  const l = (pc, type = 'house') => ({ source: 'agence', agency_id: 'osm:1', postal_code: pc, province: null, property_type: type, price: null });
+  assert.equal(matches(l('1742'), prefs), false);
+  assert.equal(matches(l('2321', 'apartment'), prefs), false);
+  assert.equal(matches(l('7700'), prefs), true);
+  assert.equal(matches(l(null), prefs), true);   // commune inconnue : on garde
+});
