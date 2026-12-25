@@ -2,6 +2,7 @@ import config from './config.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { findCommune, postalCodesAround, distanceKm } from './zones.js';
 import { mergeDuplicates } from './dedupe.js';
+import { matches } from './match.js';
 
 const REGIONS = {
   'bruxelles': 'Bruxelles', 'brabant-wallon': 'Brabant wallon', 'brabant-flamand': 'Brabant flamand',
@@ -83,7 +84,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // L'app est ouverte : on retire la pastille rouge de l'icône.
 function clearBadge() {
   navigator.clearAppBadge?.().catch(() => {});
-  caches?.delete('immo-badge').catch(() => {});
+  window.caches?.delete('immo-badge').catch(() => {});
 }
 clearBadge();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearBadge(); });
@@ -208,7 +209,9 @@ async function loadNews() {
     .select('created_at, listing:listings(*)')
     .order('created_at', { ascending: false }).limit(1000);
   if (error) return say(`Impossible de charger les biens : ${error.message}`, 'error');
-  const items = mergeDuplicates(data.filter(m => m.listing), sourceName);
+  // Critères actuels : un bien qui n'y correspond plus disparaît tout de suite (la recherche fait le ménage ensuite).
+  const { data: prefs } = await db.from('preferences').select('*').eq('user_id', user.id).maybeSingle();
+  const items = mergeDuplicates(data.filter(m => m.listing && (!prefs || matches(m.listing, prefs))), sourceName);
   $('#news-empty').hidden = items.length > 0;
   $('#news-count').textContent = items.length ? `${items.length} biens, les plus récents d'abord` : '';
   // Sections : arrivés aujourd'hui, puis cette semaine, puis plus anciens (pour voir le flux d'arrivage).

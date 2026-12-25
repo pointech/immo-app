@@ -256,6 +256,22 @@ async function main() {
   const firstSeen = new Map([...pool.values()].map(l => [l.id, l.first_seen_at]));
 
   for (const p of prefs) {
+    // Ménage : on retire les biens déjà proposés qui ne correspondent plus aux critères
+    // (critères modifiés, ou règle de tri corrigée depuis).
+    let removed = 0;
+    for (let from = 0; from < 20000; from += 1000) {
+      const { data, error } = await db.from('matches').select('listing_id, listing:listings(*)')
+        .eq('user_id', p.user_id).order('listing_id').range(from, from + 999);
+      if (error) { console.warn(`Ménage : ${error.message}`); break; }
+      const stale = data.filter(m => m.listing && !matches(m.listing, p)).map(m => m.listing_id);
+      for (const ids of chunk(stale, 200)) {
+        const { error: delErr } = await db.from('matches').delete().eq('user_id', p.user_id).in('listing_id', ids);
+        if (!delErr) removed += ids.length;
+      }
+      if (data.length < 1000) break;
+    }
+    if (removed) report.push(`ménage : ${removed} bien(s) retiré(s) car hors de vos critères`);
+
     const mine = [...pool.values()].filter(l => matches(l, p));
     if (!mine.length) continue;
     // Date affichée dans l'application = mise en ligne (ou première vue) de l'annonce.
